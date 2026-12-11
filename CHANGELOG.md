@@ -5,6 +5,9 @@ From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version'
 
 ## Unreleased
 
+- `ParameterLineEdit` and `ParameterComboBox` have `set_label(label)`, as the sliders already had,
+  and `ParameterPage` / `ParameterTabs` have `set_widget_label(path, label)`: a parameter's name can
+  change while the app runs (e.g. n(r) → n(x) when the model changes); the column re-aligns.
 - Python 3.13 added to the classifiers (the tests run on 3.10 and 3.13), so PyPI's Python badge shows it.
 
 ## 0.15.4 — 2026-10-23

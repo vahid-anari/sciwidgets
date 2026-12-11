@@ -222,6 +222,10 @@ class ParameterPage(QWidget):
         """Enable or disable one widget."""
         self.get_widget(path).setEnabled(enabled)
 
+    def set_widget_label(self, path: str, label: str) -> None:
+        """Change the name shown for one widget (line edit, combo box or slider)."""
+        self.get_widget(path).set_label(label)
+
     # ----- values and configuration -----
     def get_value(self) -> Dict[str, Any]:
         """Return all values as ``{path: value}``."""

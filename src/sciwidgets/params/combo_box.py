@@ -59,6 +59,19 @@ class ParameterComboBox(ParameterWidgetBase[str]):
 
         self._gl.setColumnMinimumWidth(0, self._effective_name_width())
 
+    def set_label(self, label: str) -> None:
+        """Change the parameter name shown to the left (e.g. n(r) → n(x)).
+
+        The panel re-aligns its column when the name gets wider or narrower.
+
+        Args:
+            label: New name, rendered as math like the one given at construction.
+        """
+        self._label.set_text(f"{label}=")
+        self._measured_name_width = self._label.sizeHint().width()
+        self._update_layout()
+        self.nameWidthChanged.emit(self._measured_name_width)
+
     def _on_activated(self, _index: int) -> None:
         """Emit the value after the user picks a different item."""
         value = self.get_value()

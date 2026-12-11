@@ -106,3 +106,17 @@ def test_register_type():
     register_type("answer-test", Answer, replace=True)
     page = ParameterPage({"column": [{"type": "answer-test", "path": "q", "answer": 7}]})
     assert page.get_value() == {"q": 7}
+
+
+def test_set_widget_label_realigns_the_column():
+    page = ParameterPage({"column": [
+        {"type": "line-edit", "path": "a", "label": "a", "init_val": 1.0},
+        {"type": "combo-box", "path": "n", "label": "n(r)", "items": ["Gaussian", "Flat-top"]},
+    ]})
+    edit, combo = page.get_widget("a"), page.get_widget("n")
+    before = combo.get_name_width()
+    page.set_widget_label("n", "n(x,\\ y)\\ \\mathrm{density}")
+    assert combo.get_name_width() > before
+    assert edit._effective_name_width() == combo.get_name_width()     # column re-aligned
+    page.set_widget_label("a", "\\alpha")
+    assert page.get_value() == {"a": 1.0, "n": "Gaussian"}
