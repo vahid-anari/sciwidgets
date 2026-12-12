@@ -1,4 +1,4 @@
-"""The Help menu every sciwidgets app shares: guide, documents, updates, About.
+"""The Help menu every sciwidgets app shares: guide, documents, What's New, updates, About.
 
 One :class:`AppHelp` per main window builds the same menu in every app, in the same order
 and with the same shortcuts::
@@ -6,6 +6,7 @@ and with the same shortcuts::
     User Guide                       ⌘?
     <the app's own documents, or a submenu of them>
     ─────────
+    What's New                       (with ``changelog=``)
     Check for Updates…               ⌘U
     ─────────
     About <app name>
@@ -28,7 +29,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, Callable, Sequence, Union
 
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QObject, QSettings, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import QMenu, QWidget
 
@@ -36,6 +37,7 @@ from ..dialogs import show_about_dialog, show_warning
 from . import AppInfo
 from .about import Library, about_html
 from .update_ui import AppUpdates
+from .whats_new import WhatsNew
 
 __all__ = ["AppHelp", "Document", "DocumentMenu", "UPDATES_SHORTCUT"]
 
@@ -77,10 +79,16 @@ class AppHelp(QObject):
         libraries: The library list for About; ``None`` reads it from the installed metadata.
         missing_hint: Added to the message when a document is missing (e.g. how to build it).
         success_note: Passed to :class:`AppUpdates` (shown after an update ran).
+        changelog: The app's CHANGELOG.md (its text, a ``Path`` or a package resource); adds
+            What's New to the menu and makes :attr:`whats_new`. ``None`` leaves both out.
+        settings: Where What's New keeps the version dismissed with "Don't show again"
+            (default: see :class:`~sciwidgets.app.whats_new.WhatsNew`).
 
     Attributes:
         updates: The window's :class:`AppUpdates`; call ``updates.check()`` for the quiet
             check at start-up.
+        whats_new: The window's :class:`~sciwidgets.app.whats_new.WhatsNew` (``None`` without
+            ``changelog``); call ``whats_new.show_if_new()`` at start-up.
     """
 
     PREFIX = "help_"
@@ -88,7 +96,8 @@ class AppHelp(QObject):
     def __init__(self, window: QWidget, info: AppInfo, *, user_guide: Path | None = None,
                  documents: Sequence[Union[Document, DocumentMenu]] = (), author: str = "", license: str = "MIT",
                  about_extra: str = "", citation: str = "", libraries: Sequence[Library] | None = None, missing_hint: str = "",
-                 success_note: str = "") -> None:
+                 success_note: str = "", changelog: Union[str, Path, object, None] = None,
+                 settings: QSettings | None = None) -> None:
         super().__init__(window)
         self._window = window
         self.info = info
@@ -100,6 +109,7 @@ class AppHelp(QObject):
         self._libraries = libraries
         self._missing_hint = missing_hint
         self.updates = AppUpdates(window, info, success_note=success_note)
+        self.whats_new = WhatsNew(window, info, changelog, settings=settings) if changelog is not None else None
         self._actions: dict[str, Callable[[], None]] = {}
 
     # ----- the menu -----
@@ -127,6 +137,8 @@ class AppHelp(QObject):
                 items.append(self._doc_item(*next(ids)))
         if items:
             items.append({"id": "sep"})
+        if self.whats_new is not None:
+            items.append({"id": f"{self.PREFIX}whats_new", "text": "What's New", "role": QAction.MenuRole.NoRole})
         items.append({"id": f"{self.PREFIX}updates", "text": "Check for Updates…", "shortcut": UPDATES_SHORTCUT,
                       "role": QAction.MenuRole.NoRole})
         items.append({"id": "sep"})
@@ -149,6 +161,8 @@ class AppHelp(QObject):
             self.check_for_updates()
         elif action_id == f"{self.PREFIX}about":
             self.show_about()
+        elif action_id == f"{self.PREFIX}whats_new" and self.whats_new is not None:
+            self.show_whats_new()
         else:
             docs = dict(self._doc_items())
             if action_id not in docs:
@@ -190,6 +204,11 @@ class AppHelp(QObject):
     def check_for_updates(self) -> None:
         """Check for Updates…: reports every outcome."""
         self.updates.check(manual=True)
+
+    def show_whats_new(self, all_versions: bool = False) -> None:
+        """Help ▸ What's New (see :meth:`WhatsNew.show <sciwidgets.app.whats_new.WhatsNew.show>`)."""
+        if self.whats_new is not None:
+            self.whats_new.show(all_versions)
 
     def about_html(self) -> str:
         """The About text (see :func:`sciwidgets.app.about.about_html`)."""

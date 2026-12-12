@@ -3,11 +3,35 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
-## Unreleased
+## 0.16.0 — 2026-12-12
 
+- What's New, shared by the apps (`sciwidgets.app.whats_new`): after an update to a new minor or
+  major version the app shows, once at start-up, the notes of every version since the one last
+  dismissed, newest first, read from its own CHANGELOG.md (packaged with the app; `## Unreleased`
+  is left out). A patch release does not show it. Closing it shows it again at the next start;
+  "Don't show again" keeps it quiet (in `QSettings`) until the next minor or major version.
+  `WhatsNew.show()` opens it on demand with the running series' notes and a "Show all versions"
+  box; `AppHelp(..., changelog=...)` adds What's New to the Help menu and makes
+  `help_.whats_new` (call `show_if_new()` at start-up). The changelog rules are in
+  `sciwidgets.app.changelog` (no Qt). The documentation pictures of `sciwidgets.devtools` never
+  show it (`SCIWIDGETS_NO_WHATS_NEW`).
+- Profile editors, moved from Maxwell Bloch Studio so that several apps share them:
+  `PulseProfileWidget` (a sum of N sech² pulses, amplitude, centre and width or left/right widths
+  of each) and `StepProfileWidget` (a constant, or tanh-smoothed steps between N levels), with
+  "Use same" switches, regular spacing of the centres (τ_p) and a Show values table. Units and
+  names come from the description. Both are panel types, `{"type": "pulse", ...}` and
+  `{"type": "step", ...}`, so apps no longer register them. `evaluate_pulse(value, x)` and
+  `evaluate_step(value, x)` compute with numpy the profile a value describes.
+  `python -m sciwidgets.params.profiles` shows both. Unlike Studio's step widget, `set_value`
+  leaving an infinite constant level (N = 1 → N > 1) does not ask the user to confirm.
 - `ParameterLineEdit` and `ParameterComboBox` have `set_label(label)`, as the sliders already had,
   and `ParameterPage` / `ParameterTabs` have `set_widget_label(path, label)`: a parameter's name can
   change while the app runs (e.g. n(r) → n(x) when the model changes); the column re-aligns.
+- Number fields (`NumericLineEdit`, and so `ParameterLineEdit`) are never narrower than the longest
+  text their format produces, measured with the field's own font plus the style's frame and margins:
+  in a narrow panel `9.99805e+07` showed as `.99805e+07` (seen on macOS). `width_chars` still sets a
+  fixed width, now measured the same way (its `pad` is extra pixels on top, default 0);
+  `set_width_chars(None)` goes back to fitting the format.
 - Python 3.13 added to the classifiers (the tests run on 3.10 and 3.13), so PyPI's Python badge shows it.
 
 ## 0.15.4 — 2026-10-23

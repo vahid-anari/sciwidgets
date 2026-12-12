@@ -29,7 +29,9 @@ from sciwidgets.params import (
     ParameterLineEdit,
     ParameterToggle,
     ParameterWidgetBase,
+    PulseProfileWidget,
     SliderFeature,
+    StepProfileWidget,
 )
 
 __all__ = ["RESERVED_KEYS", "accepted_args", "register_type", "widget_from_spec", "widget_types"]
@@ -48,6 +50,8 @@ _TYPES: Dict[str, Type[ParameterWidgetBase]] = {
     "line-edit": ParameterLineEdit,
     "combo-box": ParameterComboBox,
     "toggle": ParameterToggle,
+    "pulse": PulseProfileWidget,
+    "step": StepProfileWidget,
 }
 
 

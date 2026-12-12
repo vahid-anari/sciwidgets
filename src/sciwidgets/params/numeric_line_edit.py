@@ -6,14 +6,22 @@ import math
 import numbers
 from typing import Optional, Callable
 
-from PySide6.QtCore import Qt, Signal, QEvent, QTimer, QRegularExpression
+from PySide6.QtCore import Qt, Signal, QEvent, QSize, QTimer, QRegularExpression
 from PySide6.QtGui import QMouseEvent, QValidator
-from PySide6.QtWidgets import QApplication, QLineEdit, QWidget
+from PySide6.QtWidgets import QApplication, QLineEdit, QSizePolicy, QStyle, QStyleOptionFrame, QWidget
 
 from ..dialogs import show_warning
 from ..formatting import pretty_sci_text
 
 Num = int | float
+
+# Horizontal margin QLineEdit keeps between its contents rect and the text, on
+# each side (QLineEditPrivate::horizontalMargin), plus room for the cursor.
+_LINE_EDIT_TEXT_MARGIN = 2
+_CURSOR_ROOM = 2
+# Exponents and longest texts tried when sizing a field for its format.
+_WIDTH_EXPONENTS = (-300, -99, -10, -5, -4, -1, 0, 1, 5, 6, 9, 10, 15, 99, 300)
+_MAX_SAMPLE_CHARS = 15
 
 
 class SciNumberValidator(QValidator):
@@ -191,7 +199,9 @@ class NumericLineEdit(QLineEdit):
             place_holder_text: Placeholder text shown when the field is empty.
             max_length: Optional maximum character count for the line edit.
             width_chars: Optional fixed width expressed as a number of ``0``
-                characters in the current font.
+                characters in the current font. By default the field is at
+                least wide enough for the longest text its format produces
+                (e.g. ``-8.88889e+300`` for ``{:0.6g}``).
             parent: Optional parent widget.
         """
         super().__init__(parent)
@@ -212,6 +222,8 @@ class NumericLineEdit(QLineEdit):
         self._in_refocus = False
         self._skip_next_focus_out_check = False
         self._last_value: Num = init_val
+        self._width_chars: Optional[int] = None
+        self._width_pad = 0
 
         self.setValidator(self._make_validator())
         self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -538,15 +550,115 @@ class NumericLineEdit(QLineEdit):
         validated_value = self._validate_value(value)
         self._apply_value(validated_value)
 
-    def set_width_chars(self, chars: int, pad: int = 8) -> None:
-        """Set a fixed widget width based on character count.
+    def set_width_chars(self, chars: Optional[int], pad: int = 0) -> None:
+        """Give the field a fixed width that fits ``chars`` digits.
+
+        The width is measured with the field's own font when the layout asks
+        for it (so a font set later by a style sheet is used), and the frame
+        and text margins of the current style are added, as ``QLineEdit``
+        does for its own size hint.
 
         Args:
-            chars: Number of ``0`` characters to size the field for.
-            pad: Extra pixel padding added to the computed text width.
+            chars: Number of ``0`` characters to size the field for, or
+                ``None`` to go back to the default: at least as wide as the
+                longest text the format produces.
+            pad: Extra pixels added to the width.
+        """
+        self._width_chars = None if chars is None else int(chars)
+        self._width_pad = int(pad)
+        self.setSizePolicy(
+            QSizePolicy.Fixed if chars is not None else QSizePolicy.Expanding,
+            self.sizePolicy().verticalPolicy(),
+        )
+        self.updateGeometry()
+
+    # ----- size -----
+    def _widest_texts(self) -> list[str]:
+        """Return sample texts covering the widest the format can produce.
+
+        Both signs, mantissas full of digits and exponents up to three digits
+        (``e+300``) are tried, plus the limits. Samples outside the limits are
+        left out, and so are fixed-point texts longer than 15 characters
+        (``{:.2f}`` of 1e99) unless a limit allows them.
+
+        Returns:
+            list[str]: Formatted sample texts.
+        """
+        lo, hi = self._min_limit, self._max_limit
+        if self._value_is_int:
+            values = [s * (10 ** k - 1) for s in (1, -1) for k in range(1, 11)]
+        else:
+            values = [s * m * 10.0 ** k for s in (1.0, -1.0) for m in (8.88888888888888, 1.0)
+                      for k in _WIDTH_EXPONENTS]
+        texts = []
+        for v in values:
+            if (lo is not None and v < lo) or (hi is not None and v > hi):
+                continue
+            try:
+                t = self._value_to_text(v)
+            except (ValueError, OverflowError):
+                continue
+            if len(t) <= _MAX_SAMPLE_CHARS:
+                texts.append(t)
+        for v in (lo, hi):
+            if v is not None:
+                texts.append(self._value_to_text(v))
+        return texts or [self._value_to_text(self._last_value)]
+
+    def _width_for_text_width(self, text_w: int) -> int:
+        """Return the widget width whose text area is ``text_w`` pixels wide.
+
+        Mirrors ``QLineEdit::sizeHint``: text margins, contents margins and the
+        line edit's own horizontal margin, then the style's frame (including
+        any style-sheet padding and border) via ``sizeFromContents``.
+
+        Args:
+            text_w: Width of the text in pixels.
+
+        Returns:
+            int: Widget width in pixels.
+        """
+        tm, cm = self.textMargins(), self.contentsMargins()
+        w = (text_w + _CURSOR_ROOM + 2 * _LINE_EDIT_TEXT_MARGIN
+             + tm.left() + tm.right() + cm.left() + cm.right())
+        h = super().sizeHint().height()
+        opt = QStyleOptionFrame()
+        self.initStyleOption(opt)
+        return self.style().sizeFromContents(QStyle.CT_LineEdit, opt, QSize(w, h), self).width()
+
+    def text_fit_width(self) -> int:
+        """Return the width the field needs to show its widest text in full.
+
+        With ``width_chars`` set, the width that fits that many digits
+        (plus ``pad``); otherwise the width of the widest text the format
+        can produce (see ``set_width_chars``).
+
+        Returns:
+            int: Width in pixels for the current font and style.
         """
         fm = self.fontMetrics()
-        self.setFixedWidth(fm.horizontalAdvance("0" * chars) + pad)
+        if self._width_chars is not None:
+            return self._width_for_text_width(fm.horizontalAdvance("0" * self._width_chars)) + self._width_pad
+        text_w = max(fm.horizontalAdvance(t) for t in self._widest_texts())
+        return self._width_for_text_width(text_w)
+
+    def sizeHint(self) -> QSize:
+        """Return Qt's size hint, widened to fit the widest formatted text."""
+        hint = super().sizeHint()
+        fit = self.text_fit_width()
+        if self._width_chars is not None:
+            return QSize(fit, hint.height())
+        return QSize(max(hint.width(), fit), hint.height())
+
+    def minimumSizeHint(self) -> QSize:
+        """Return a minimum size that never cuts the widest formatted text."""
+        return QSize(self.text_fit_width(), super().minimumSizeHint().height())
+
+    def changeEvent(self, event) -> None:
+        """Re-measure when the font or style changes (e.g. by a style sheet)."""
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self.updateGeometry()
 
     def set_fmt(self, fmt: str) -> None:
         """Update the display format and re-round the committed value (no signals).
@@ -558,6 +670,7 @@ class NumericLineEdit(QLineEdit):
         self._last_value = self._value_to_formated_value(self._last_value)
         self._set_invalid_property(False)
         self._set_text_safely(self._value_to_text(self._last_value))
+        self.updateGeometry()  # the widest text may have changed
 
     # ----- focus/exit gating -----
     def focusInEvent(self, event) -> None:

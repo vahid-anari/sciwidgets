@@ -20,7 +20,8 @@ An app lists what it wants in a small tool file and hands it to :func:`main`::
 ``--list`` shows the names.
 
 Each item runs in a fresh Python process with empty settings (so your own
-saved settings never show in the pictures). The app is started (``start`` is
+saved settings never show in the pictures) and without the start-up What's New
+notice of :mod:`sciwidgets.app.whats_new`. The app is started (``start`` is
 a module run like ``python -m``, or a function), its largest window is found,
 the script is played on it, and then:
 
@@ -541,6 +542,7 @@ def _child(item: Union[Shot, Gif], out: Path, scheme: str) -> int:
     from PySide6.QtCore import QTimer
 
     _isolate_settings()
+    os.environ["SCIWIDGETS_NO_WHATS_NEW"] = "1"  # empty settings would open What's New at start-up
     base = qtw.QApplication
     is_gif = isinstance(item, Gif)
 

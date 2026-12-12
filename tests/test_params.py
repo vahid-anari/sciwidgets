@@ -39,6 +39,49 @@ def test_numeric_line_edit_rounds_to_format():
     assert e.get_value() == pytest.approx(1.23)
 
 
+def _text_area_needed(e, text):
+    """Widget width that shows ``text`` in full: its advance plus QLineEdit's margins."""
+    from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+    opt = QStyleOptionFrame()
+    e.initStyleOption(opt)
+    contents = e.style().subElementRect(QStyle.SE_LineEditContents, opt, e)
+    frame = e.width() - contents.width()      # frame, border and padding of the style
+    tm = e.textMargins()
+    return e.fontMetrics().horizontalAdvance(text) + frame + tm.left() + tm.right() + 2 * 2
+
+
+@pytest.mark.parametrize("value", [9.99805e+07, -9.99999e+99])
+def test_line_edit_fits_six_digit_sci_text_when_squeezed(qapp, value):
+    """A field squeezed by a narrow panel still shows its whole text."""
+    from sciwidgets.panel import ParameterPage
+    page = ParameterPage({"column": [{"row": [
+        {"type": "line-edit", "path": "a", "label": r"\nu_0", "init_val": value, "unit": r"\mathrm{Hz}"},
+        {"type": "line-edit", "path": "b", "label": r"\nu_1", "init_val": value, "unit": r"\mathrm{Hz}"},
+    ]}]})
+    page.show()
+    page.resize(50, 200)                      # narrower than the page can be
+    qapp.processEvents()
+    for path in ("a", "b"):
+        e = page.get_widget(path)._line_edit
+        assert e.text() == "{:0.6g}".format(value)
+        assert e.width() >= _text_area_needed(e, e.text())
+        # and for the widest text the format can produce
+        assert e.width() >= _text_area_needed(e, "-9.99999e+99")
+    page.close()
+
+
+def test_line_edit_width_chars_option(qapp):
+    e = NumericLineEdit(init_val=1.0, width_chars=4)
+    e.show()
+    qapp.processEvents()
+    narrow = e.width()
+    assert narrow >= _text_area_needed(e, "0000")
+    e.set_width_chars(None)                   # back to fitting the format
+    qapp.processEvents()
+    assert e.minimumSizeHint().width() > narrow
+    e.close()
+
+
 def test_combo_box():
     w = ParameterComboBox(label="t", items=["d", "h", "s"])
     w.set_value("h")

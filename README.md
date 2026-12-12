@@ -33,7 +33,8 @@ The widgets were written for Maxwell Bloch Studio and moved into this package so
 - **Scientific number format**: `"{:.3S}"` displays values as `1.23×10⁴`.
 - **Validated input**: `NumericLineEdit` checks numbers and limits while typing
   and marks invalid input with a red frame.
-- **Parameter widgets**: line edit, combo box and toggle sharing one interface
+- **Parameter widgets**: line edit, combo box, toggle, and editors for a sum of
+  sech² pulses and for smoothed steps between levels, sharing one interface
   with the sliders (`get_value` / `set_value`, `get_config` / `set_config`) and
   name/value columns that line up across a panel.
 - **Parameter panels**: build groups, columns and tabs of parameter widgets
@@ -49,7 +50,8 @@ The widgets were written for Maxwell Bloch Studio and moved into this package so
 - **Splash screen**: your picture with the app name and version drawn on it,
   sharp on Retina, and start-up messages from anywhere in the app.
 - **App support**: install a double-click launcher, check for and run updates
-  from PyPI, and a shared Help menu with the User Guide and About.
+  from PyPI, a What's New notice from the app's changelog after a new version, and a
+  shared Help menu with the User Guide and About.
 - **Light and dark mode**: everything follows the system appearance, or
   `set_color_scheme(app, "dark")`; plots and tables get readable dark colours,
   and exports stay light.
@@ -59,14 +61,14 @@ The widgets were written for Maxwell Bloch Studio and moved into this package so
 | Import | Contents | Docs |
 |--------|----------|------|
 | `sciwidgets.params` (sliders) | `FloatSlider`, `IntSlider`, `ArraySlider`, `FloatRangeSlider`, `IntRangeSlider`, `MultiVariableSlider`, `SliderFeature` | [Sliders](https://github.com/vahid-anari/sciwidgets/blob/main/docs/sliders.md) |
-| `sciwidgets.params` (inputs) | `ParameterLineEdit`, `ParameterComboBox`, `ParameterToggle`, `NumericLineEdit` | [Parameter widgets](https://github.com/vahid-anari/sciwidgets/blob/main/docs/params.md) |
+| `sciwidgets.params` (inputs) | `ParameterLineEdit`, `ParameterComboBox`, `ParameterToggle`, `NumericLineEdit`, `PulseProfileWidget`, `StepProfileWidget` | [Parameter widgets](https://github.com/vahid-anari/sciwidgets/blob/main/docs/params.md) |
 | `sciwidgets.panel` | `ParameterPage`, `ParameterTabs`, `widget_from_spec`, `register_type` | [Parameter panels](https://github.com/vahid-anari/sciwidgets/blob/main/docs/panel.md) |
 | `sciwidgets.plot` | `PlotCanvas`, `ScrollableFigure`, `CurveSelector`, `CurveCheckBox` | [Plot canvas](https://github.com/vahid-anari/sciwidgets/blob/main/docs/plot.md) |
 | `sciwidgets.table` | `DataFrameModel`, `DataFrameView` (needs `pip install "sciwidgets[table]"`) | [DataFrame tables](https://github.com/vahid-anari/sciwidgets/blob/main/docs/table.md) |
 | `sciwidgets.labels` | `MathLabel`, `set_latex_enabled` | [Labels](https://github.com/vahid-anari/sciwidgets/blob/main/docs/labels.md) |
 | `sciwidgets.dialogs` | `show_information`, `show_warning`, `show_critical`, `show_rich_information`, `show_about_dialog`, `ask_question` | [Dialogs](https://github.com/vahid-anari/sciwidgets/blob/main/docs/dialogs.md) |
 | `sciwidgets.splash` | `SplashScreen`, `splash_message` | [Splash screen](https://github.com/vahid-anari/sciwidgets/blob/main/docs/splash.md) |
-| `sciwidgets.app` | `AppInfo`; `launcher.install_app_command`, `refresh_if_outdated`; `update.run_update` (from PyPI or a private GitHub repository); `update_ui.AppUpdates`; `help.AppHelp` (shared Help menu, About with the libraries used) | [App launcher, updates, Help and About](https://github.com/vahid-anari/sciwidgets/blob/main/docs/app.md) |
+| `sciwidgets.app` | `AppInfo`; `launcher.install_app_command`, `refresh_if_outdated`; `update.run_update` (from PyPI or a private GitHub repository); `update_ui.AppUpdates`; `whats_new.WhatsNew` (release notes from CHANGELOG.md after a new version); `help.AppHelp` (shared Help menu, About with the libraries used) | [App launcher, updates, What's New, Help and About](https://github.com/vahid-anari/sciwidgets/blob/main/docs/app.md) |
 | `sciwidgets.window` | `MenuBarController`, `StatusBarController`, `center_on_screen` | [Window helpers](https://github.com/vahid-anari/sciwidgets/blob/main/docs/window.md) |
 | `sciwidgets.devtools` | `Shot`, `Gif`, `Player`, `main` (documentation pictures and GIFs taken by scripts) | [Documentation figures](https://github.com/vahid-anari/sciwidgets/blob/main/docs/devtools.md) |
 | `sciwidgets.style`, `sciwidgets.colors`, `sciwidgets.formatting` | `apply_sci_style`, `SciStyle`, `set_color_scheme`, `is_dark`; `dark_variant`, `dark_fill`; `value_to_text`, `pretty_sci_text` | [Style, dark mode and formatting](https://github.com/vahid-anari/sciwidgets/blob/main/docs/style.md) |
@@ -153,6 +155,7 @@ python -m sciwidgets.labels
 python -m sciwidgets.dialogs
 python -m sciwidgets.params
 python -m sciwidgets.params.sliders
+python -m sciwidgets.params.profiles
 python -m sciwidgets.window
 python -m sciwidgets.panel
 python -m sciwidgets.plot

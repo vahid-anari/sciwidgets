@@ -29,6 +29,7 @@ slider = widget_from_spec({
 | `float-range-slider` (or `range-slider`), `int-range-slider` | `FloatRangeSlider`, `IntRangeSlider` |
 | `multi-slider` | `MultiVariableSlider` |
 | `line-edit`, `combo-box`, `toggle` | `ParameterLineEdit`, `ParameterComboBox`, `ParameterToggle` |
+| `pulse`, `step` | `PulseProfileWidget`, `StepProfileWidget` (see [profile editors](params.md#profile-editors)) |
 
 Two values have a JSON form: `"orientation": "h"` or `"v"`, and `"features"`
 as a name or a list of names (`["defaults", "config"]`, see
@@ -151,11 +152,11 @@ registered. The description's keys are passed to its constructor:
 ```python
 from sciwidgets.panel import register_type
 
-register_type("pulse", PulseWidget)
+register_type("gauss", GaussWidget)
 ```
 
 ```json
-{"type": "pulse", "path": "pump.pulse1", "amplitude": 1.0, "width": 10.0}
+{"type": "gauss", "path": "pump.gauss1", "amplitude": 1.0, "width": 10.0}
 ```
 
 A constructor with `**kwargs` receives every key, including any defaults.

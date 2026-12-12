@@ -1,7 +1,7 @@
 # Parameter widgets
 
 Small input widgets for single parameters: a number field, a choice and an
-on/off switch. They share one interface with the [sliders](sliders.md), so a
+on/off switch, plus two editors for pulse and step profiles. They share one interface with the [sliders](sliders.md), so a
 panel can treat every parameter the same way. Import them from
 `sciwidgets.params`.
 
@@ -11,6 +11,8 @@ panel can treat every parameter the same way. Import them from
 | `ParameterComboBox` | `str` | one choice from a fixed list |
 | `ParameterToggle` | `bool` | an option that is on or off, optionally with a formula for each state |
 | `NumericLineEdit` | `int` or `float` | the bare validated number field, without name or unit |
+| `PulseProfileWidget` | `dict` | a time profile made of N sech² pulses ([profile editors](#profile-editors)) |
+| `StepProfileWidget` | `float` or `dict` | a constant, or smoothed steps between N levels |
 
 <img src="figures/params_demo.png" width="630" alt="Parameter widgets demo, with invalid input marked in red">
 
@@ -39,7 +41,7 @@ n = ParameterLineEdit(label="N", init_val=10, value_is_int=True)
 | `min_limit`, `max_limit` | `None` | Allowed bounds |
 | `min_limit_inclusive`, `max_limit_inclusive` | `True` | Whether the bound itself is allowed |
 | `max_length` | `None` | Maximum number of characters |
-| `width_chars` | `None` | Field width, in digits |
+| `width_chars` | `None` | Fixed field width, in digits; by default the field is never narrower than the longest text its format produces (e.g. `-8.88889e+300`) |
 
 ## NumericLineEdit
 
@@ -68,7 +70,7 @@ The red frame is drawn by `SciStyle`, so call `apply_sci_style(app)` at
 startup (see [style](style.md)).
 
 Other methods: `get_value()`, `set_value(v)`, `set_fmt(fmt)`,
-`set_width_chars(n)`.
+`set_width_chars(n)` (`None` goes back to fitting the format), `text_fit_width()`.
 
 ## ParameterComboBox
 
@@ -104,6 +106,90 @@ normalize = ParameterToggle(
 Leave `label_on` / `label_off` as `None` to show nothing in that state, or
 both to get a plain checkbox.
 
+## Profile editors
+
+Two larger editors describe a function of one variable (usually time) by a few
+numbers per component, with the formula shown next to the sliders. Both have
+one array slider per quantity (an index selects which component the sliders
+show), an N spin box, a Symmetric switch, "Use same" switches that give all
+components one value, an optional regular spacing of the centres, and a
+Show values button that lists every component.
+
+**`PulseProfileWidget`**: a sum of N sech² pulses,
+
+    f(x) = Σᵢ aⁱ sech²((x − x0ⁱ) / wⁱ),     i = 0 … N−1
+
+**`StepProfileWidget`**: a constant (N = 1) or smoothed steps between N levels,
+
+    f(x) = y⁰ + Σᵢ (yⁱ − yⁱ⁻¹)/2 · (1 + tanh((x − x0ⁱ) / wⁱ)),     i = 1 … N−1
+
+In asymmetric mode `wⁱ` is `wlⁱ` left of `x0ⁱ` and `wrⁱ` right of it. With the
+spacing on, the centres are `x0ⁱ = x0⁰ + i·xp` (pulses) or
+`x0ⁱ = x0¹ + (i−1)·xp` (steps), and only the first centre can be moved. The
+step arrays `x0`, `w`, `wl`, `wr` have N values like `y`; index 0 has no step
+and is not used. A constant level may be +inf (from the slider's menu).
+
+```python
+from sciwidgets.params import PulseProfileWidget
+
+width = {"min_val": 0.0, "max_val": 20.0, "init_vals": [10.0], "min_limit": 0.0, "unit": "T_0"}
+pump = PulseProfileWidget({
+    "f": r"\Lambda_n", "x": r"\tau",
+    "a":  {"label": r"\Lambda", "html_label": "Λ", "min_val": 0.0, "max_val": 1.0, "init_vals": [0.5]},
+    "x0": {"label": r"\tau_0", "html_label": "τ<sub>0</sub>", "unit": "T_0",
+           "min_val": 0.0, "max_val": 300.0, "init_vals": [65.0]},
+    "w":  {"label": "w", "html_label": "w", **width},
+    "wl": {"label": "w_l", "html_label": "w<sub>l</sub>", **width},
+    "wr": {"label": "w_r", "html_label": "w<sub>r</sub>", **width},
+    "xp": {"label": r"\tau_p", "unit": "T_0", "min_val": 0.0, "max_val": 300.0, "init_val": 250.0},
+    "same_a": {"label": "Use Same Λ"}, "same_w": {"label": "Use Same w"},
+    "same_wl": {"label": "Use Same wₗ"}, "same_wr": {"label": "Use Same wᵣ"},
+    "use_xp": {"label": "Use τₚ"},
+})
+```
+
+The description can also be given as keyword arguments, which is how a
+[panel](panel.md) passes it: use `{"type": "pulse", ...}` or
+`{"type": "step", ...}` there; both types are registered. Its keys:
+
+| Key | Meaning |
+|-----|---------|
+| `f`, `x` | names of the function and its variable in the formula (LaTeX; default `f`, `x`) |
+| `a` (pulse) / `y` (step), `x0`, `w`, `wl`, `wr` | `MultiVariableSlider` properties: `label`, `html_label` (Show values table), `unit`, `min_val`, `max_val`, `init_vals`, `val_fmt` (default `"{:.3S}"`), `min_limit`, `max_limit`, `min_limit_inclusive`, `max_limit_inclusive`, `show_range` |
+| `xp` | `FloatSlider` properties of the spacing (`init_val`) |
+| `symmetric`, `arr_length`, `current_idx` | start in symmetric mode (default true), N (default 1), selected index |
+| `same_a` (pulse only), `same_w`, `same_wl`, `same_wr`, `use_xp` | check boxes: `{"label": ..., "checked": ...}` |
+
+Units are whatever the description gives: nothing is assumed.
+
+The **value** of a pulse editor is a dict with the arrays `a`, `x0`, `w`, `wl`,
+`wr`, the spacing `xp`, `arr_length`, `current_idx`, and the options
+`symmetric`, `same_a`, `same_w`, `same_wl`, `same_wr`, `use_xp`. A step editor
+returns the level as a `float` when N = 1, otherwise the same dict with `y`
+instead of `a` and no `same_a`. `set_value` takes a partial dict (missing keys
+keep their values); a step editor also takes a number (N = 1), and when `y` is
+given, N follows its length and the other arrays are trimmed or padded. The
+**config** is `{key: slider config}` for the six sliders.
+
+`get_current_span()` returns `(x0, wl/2, wr/2)` of the selected pulse or step,
+for highlighting it in a plot.
+
+To compute the profile a value describes, use the numpy evaluators:
+
+```python
+import numpy as np
+from sciwidgets.params import evaluate_pulse, evaluate_step
+
+tau = np.linspace(0.0, 300.0, 3001)
+lam = evaluate_pulse(pump.get_value(), tau)   # None or {} gives zeros
+t1 = evaluate_step(45.0, tau)                 # a constant
+```
+
+A zero width gives a pulse only at its centre and a sharp step (half-way at
+the centre); an infinite width gives a constant pulse and half a step.
+
+Run `python -m sciwidgets.params.profiles` to try both with a plot.
+
 ## The shared interface
 
 All parameter widgets and sliders derive from `ParameterWidgetBase` and offer:
@@ -111,7 +197,7 @@ All parameter widgets and sliders derive from `ParameterWidgetBase` and offer:
 | Method / signal | Meaning |
 |-----------------|---------|
 | `get_value()` / `set_value(v)` | read or set the value |
-| `get_config()` / `set_config(cfg)` | read or set the configuration (range, format; empty for the widgets on this page) |
+| `get_config()` / `set_config(cfg)` | read or set the configuration (range, format; empty for the line edit, combo box and toggle) |
 | `valueChanged` | the user changed the value |
 | `defaultChanged`, `configChanged` | the user changed the default or the configuration (sliders) |
 | `get_name_width()` / `set_name_width(w)` | align the name column across a panel |

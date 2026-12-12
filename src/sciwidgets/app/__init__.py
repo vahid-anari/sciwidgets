@@ -11,11 +11,13 @@ Describe the app once in an :class:`AppInfo` and pass it to
   repository; run as ``python -m sciwidgets.app.github_install`` by "Update Now" and install scripts;
 * :mod:`sciwidgets.app.update_ui` — the background check, update notice, "Update Now" with
   progress and restart, and :class:`~sciwidgets.app.update_ui.AppUpdates` for the menu flow;
-* :mod:`sciwidgets.app.help` — the Help menu every app shares (User Guide, documents, Check
-  for Updates…, About) with :class:`~sciwidgets.app.help.AppHelp`;
+* :mod:`sciwidgets.app.help` — the Help menu every app shares (User Guide, documents, What's
+  New, Check for Updates…, About) with :class:`~sciwidgets.app.help.AppHelp`;
+* :mod:`sciwidgets.app.changelog` — the versions of the app's CHANGELOG.md and when "What's New"
+  is due; :mod:`sciwidgets.app.whats_new` — the What's New notice at start-up and in the Help menu;
 * :mod:`sciwidgets.app.about` — the About text with the libraries the app is built on.
 
-Only ``update_ui`` and ``help`` import Qt.
+Only ``update_ui``, ``whats_new`` and ``help`` import Qt.
 """
 
 from __future__ import annotations

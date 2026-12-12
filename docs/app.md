@@ -1,8 +1,8 @@
-# App launcher, updates, Help menu and About
+# App launcher, updates, What's New, Help menu and About
 
 Plumbing for a sciwidgets app that is installed from PyPI (or from the releases of a private
-GitHub repository): a launcher so it starts with a double-click, and an update check with
-"Update Now". Import it from
+GitHub repository): a launcher so it starts with a double-click, an update check with
+"Update Now", and a What's New notice from the app's changelog. Import it from
 `sciwidgets.app`. Maxwell Bloch Studio and linecat (Line Catalog Explorer) use it.
 
 ## Describe the app once
@@ -114,6 +114,65 @@ APP = AppInfo(..., github_repo="owner/name", update_source="github")
 Also in `sciwidgets.app.update`: `read_token`, `save_token`, `github_releases`,
 `latest_release`, `wheel_asset`, `download_wheel`, `AccessDenied`.
 
+## What's New (`sciwidgets.app.whats_new`, `sciwidgets.app.changelog`)
+
+After an update to a new minor or major version, the app shows the release notes once at
+start-up, taken from its own CHANGELOG.md; Help ▸ What's New shows them on demand.
+
+```python
+import importlib.resources
+from sciwidgets.app.whats_new import WhatsNew
+
+whats_new = WhatsNew(window, APP, importlib.resources.files("linecat") / "CHANGELOG.md")
+QTimer.singleShot(0, whats_new.show_if_new)               # at start-up, once the window is shown
+whats_new_action.triggered.connect(whats_new.show)       # Help > What's New
+```
+
+With `AppHelp(..., changelog=...)` this is built in: the menu gets **What's New** and
+`help_.whats_new.show_if_new()` is the start-up call (see below).
+
+- **When it opens at start-up**: when the running version is in a newer major.minor series than
+  the version the user last dismissed. A patch release (10.12.0 → 10.12.1) never opens it. It
+  shows every version after the dismissed one up to the running one, newest first (10.11.2 →
+  10.14.1 shows 10.14.1, 10.14.0, 10.13.0 and 10.12.0). On the very first start (nothing
+  dismissed yet) it shows the running series, x.y.0 up to the running version.
+- **Closing** it shows it again at the next start. **Don't show again** stores the running
+  version in `QSettings` (key `whats_new/dismissed_version`), and it stays quiet until the
+  next minor or major version. The default `QSettings` is the application's organization and
+  name (the app's name when they are not set); pass `settings=` to use the app's own.
+  `dismissed_version()`, `dismiss()` and `reset()` read and change it.
+- **Help ▸ What's New** (`show()`) shows the running series' notes, with a **Show all versions**
+  box for the whole history (`show(all_versions=True)` starts with it ticked). It never changes
+  the settings.
+- It stays quiet for a version that is unknown (an app run from a source folder that is not
+  installed), a downgrade, a changelog that is missing or has no notes for these versions, and
+  when the environment variable `SCIWIDGETS_NO_WHATS_NEW` is set (the documentation pictures
+  of `sciwidgets.devtools` set it, as their settings are empty).
+- The notes are Markdown in a `QTextBrowser`, in the light or dark colours of the app; links
+  open in the web browser.
+
+**The changelog.** `changelog` is the text itself (a `str`), a `Path`, or a package resource
+(`importlib.resources.files(pkg) / "CHANGELOG.md"`). The app must ship it: e.g. keep the
+CHANGELOG.md at the top of the repository (the release workflow reads it there) and copy it
+into the package when building, or keep it in the package and link it from the top. Each
+version is a `##` section, newest first, as in the release notes:
+
+```markdown
+## Unreleased
+
+- not released yet: never shown
+
+## 10.12.0 — 2026-12-20
+
+- what changed …
+```
+
+Keep-a-Changelog headings (`## [1.2.0] - 2026-12-20`) and `v1.2.0` work too; text before the
+first `##` is ignored, and so is `## Unreleased` (but `## Unreleased (0.1.0)` counts as the
+notes of 0.1.0). Headings inside a version's notes (`### Added`) are shown one level smaller.
+`parse_changelog`, `notes_since`, `notes_of_series` and `is_due` in `sciwidgets.app.changelog`
+(no Qt) are the rules on their own.
+
 ## Help menu and About (`sciwidgets.app.help`, `sciwidgets.app.about`)
 
 `AppHelp` gives every app the same Help menu, in the same order and with the same shortcuts:
@@ -122,6 +181,7 @@ Also in `sciwidgets.app.update`: `read_token`, `save_token`, `github_releases`,
 User Guide                 ⌘?
 <the app's own documents>
 ───────────
+What's New                    (with changelog=)
 Check for Updates…         ⌘U
 ───────────
 About <app name>
@@ -133,7 +193,9 @@ from sciwidgets.app.help import AppHelp, Document, DocumentMenu
 help_ = AppHelp(window, APP, user_guide=GUIDE_PDF, author="Vahid Anari",
                 documents=[Document("Equations Reference", EQS_PDF, "Ctrl+Alt+E")],
                 about_extra="Catalog data: CDMS …",           # optional credits
-                citation='Anari, V. … <a href="https://doi.org/…">doi:…</a>')
+                citation='Anari, V. … <a href="https://doi.org/…">doi:…</a>',
+                changelog=importlib.resources.files("linecat") / "CHANGELOG.md")
+QTimer.singleShot(0, help_.whats_new.show_if_new)        # What's New after a new minor version
 QTimer.singleShot(2000, help_.updates.check)             # the quiet check at start-up
 
 # with a MenuBarController:
