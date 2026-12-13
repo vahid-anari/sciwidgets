@@ -204,3 +204,28 @@ def test_slider_set_unit(spy):
     assert bare._unit_label is not None and not bare._unit_label.isHidden()
     assert bare._value_and_unit_layout.indexOf(bare._unit_label) == 1    # after the value
     assert len(widths) >= 1
+
+
+def test_combo_box_without_name_keeps_no_room():
+    w = ParameterComboBox(label="", items=["Wavelength", "Frequency"])
+    assert w._label.isHidden() and w._effective_name_width() == 0
+    w.set_name_width(40)                       # a column's shared width does not apply
+    assert w._effective_name_width() == 0
+    w.set_label("x")
+    assert not w._label.isHidden() and w._effective_name_width() >= 40
+
+
+def test_toggle_math_text(qapp, spy):
+    w = ParameterToggle(text="Time unit", math_text="T = \\tau_R", checked=True)
+    s = spy(w.valueChanged)
+    assert not w._math.isHidden()
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QEvent
+    ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(2, 2), QPointF(2, 2), Qt.LeftButton,
+                     Qt.LeftButton, Qt.NoModifier)
+    w._math.mousePressEvent(ev)                # a click on the math toggles the box
+    assert w.get_value() is False and s.calls[-1] == (False,)
+    w.set_text("Ignore diffraction")
+    assert w._check.text() == "Ignore diffraction" and w._math.isHidden()
+    assert ParameterToggle(text="a")._math.isHidden()

@@ -80,6 +80,8 @@ class _ProfileWidgetBase(ParameterWidgetBase):
         self._arr_length = params_props.get("arr_length", 1)
         self._current_idx = params_props.get("current_idx", 0)
         self._use_xp = params_props.get("use_xp", {}).get("checked", False)
+        # False: no formula box (an app that shows the formula itself)
+        self._show_formula = bool(params_props.get("show_formula", True))
 
         self._all_sliders: List[MultiVariableSlider | FloatSlider] = []
         self._level_slider = self._make_slider(params_props.get(level_key, {}))
@@ -207,6 +209,10 @@ class _ProfileWidgetBase(ParameterWidgetBase):
 
         sliders_box = _make_box(sliders_layout)
         func_box = _make_box(func_layout)
+        func_box.setVisible(self._show_formula)
+        if not self._show_formula:              # the width rule the box would show
+            self._symmetric_cb.setToolTip(
+                "Off: the width is w_l before each centre and w_r after it.")
         self._cb_box = _make_box(cb_layout)
         option_box = _make_box(option_layout)
 

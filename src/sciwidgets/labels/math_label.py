@@ -57,6 +57,10 @@ class MathLabel(QLabel):
 
     rightClickRequested = Signal(str, bool)
 
+    DISABLED_ALPHA = 0.45
+    """Opacity of an explicit ``text_color`` when disabled and the palette's disabled
+    text color is opaque."""
+
     def __init__(
             self,
             text: str = "",
@@ -324,24 +328,28 @@ class MathLabel(QLabel):
         """Return the effective text color for the current widget state.
 
         The base color is ``text_color``, or the palette's ``WindowText`` when
-        none was given. When the widget is disabled, the base color keeps its
-        RGB values but adopts the alpha channel of the disabled ``WindowText``
-        palette color.
+        none was given. When the widget is disabled (itself or through a parent,
+        e.g. a disabled group), the text is greyed like Qt's own labels: without
+        a ``text_color`` it takes the palette's disabled ``WindowText`` color;
+        with one, that color keeps its RGB values and takes the disabled color's
+        alpha, or ``DISABLED_ALPHA`` where the palette's disabled color is
+        opaque (as in the Fusion and macOS styles, which grey by color, not by
+        transparency).
 
         Returns:
             tuple[float, float, float, float]: RGBA color components in the
             normalized format returned by :meth:`QColor.getRgbF`.
         """
-        if self._text_color is not None:
-            base = QColor(self._text_color)
-        else:
-            base = QColor(self.palette().color(QPalette.Active, QPalette.WindowText))
-
         if not self.isEnabled():
-            ref = self.palette().color(QPalette.Disabled, QPalette.WindowText)
-            base.setAlphaF(ref.alphaF())
-
-        return base.getRgbF()
+            ref = QColor(self.palette().color(QPalette.Disabled, QPalette.WindowText))
+            if self._text_color is None:
+                return ref.getRgbF()
+            base = QColor(self._text_color)
+            base.setAlphaF(ref.alphaF() if ref.alphaF() < 1.0 else self.DISABLED_ALPHA)
+            return base.getRgbF()
+        if self._text_color is not None:
+            return QColor(self._text_color).getRgbF()
+        return QColor(self.palette().color(QPalette.Active, QPalette.WindowText)).getRgbF()
 
     # ---------- QWidget overrides ----------
     def changeEvent(self, event) -> None:

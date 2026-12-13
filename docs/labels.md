@@ -27,6 +27,12 @@ MathLabel("Population")                       # renders as italic P·o·p·u…
 
 Use raw strings (`r"..."`) so backslashes reach LaTeX unchanged.
 
+A disabled label is greyed like Qt's own labels, also when it is disabled
+through a parent (a disabled group greys the names and units of its fields):
+without `text_color` it takes the palette's disabled text color; with one, that
+color fades (its alpha drops to the disabled color's, or 0.45 where the style
+greys by color).
+
 ## Arguments
 
 | Argument | Default | Meaning |

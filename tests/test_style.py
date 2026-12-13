@@ -171,3 +171,25 @@ def test_set_sci_colors_with_item_views(qapp, colors):
     set_sci_colors(qapp, marker="green")
     for view in views:
         view.deleteLater()
+
+
+def test_math_label_greys_when_a_parent_is_disabled(qapp):
+    from PySide6.QtGui import QPalette
+    from PySide6.QtWidgets import QGroupBox, QVBoxLayout
+    from sciwidgets.labels import MathLabel
+    box = QGroupBox("g")
+    lay = QVBoxLayout(box)
+    plain, red = MathLabel("\\lambda ="), MathLabel("a", text_color="red")
+    lay.addWidget(plain)
+    lay.addWidget(red)
+    box.show()
+    qapp.processEvents()
+    active = plain._rendered_color
+    box.setEnabled(False)
+    qapp.processEvents()
+    disabled = plain.palette().color(QPalette.Disabled, QPalette.WindowText).getRgbF()
+    assert plain._rendered_color == disabled != active
+    assert red._rendered_color[3] < 1.0                   # an explicit colour fades
+    box.setEnabled(True)
+    qapp.processEvents()
+    assert plain._rendered_color == active and red._rendered_color[3] == 1.0

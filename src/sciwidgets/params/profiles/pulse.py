@@ -25,6 +25,9 @@ class PulseProfileWidget(_ProfileWidgetBase):
 
     * ``"f"``, ``"x"``: names of the function and its variable in the formula
       (LaTeX; default ``"f"`` and ``"x"``).
+    * ``"show_formula"`` (bool, default ``True``): ``False`` leaves out the
+      formula box, for an app that shows the formula itself (the Symmetric box's
+      tooltip then explains the left and right widths).
     * ``"a"``, ``"x0"``, ``"w"``, ``"wl"``, ``"wr"``: ``MultiVariableSlider``
       properties (``label``, ``html_label``, ``unit``, ``min_val``,
       ``max_val``, ``init_vals``, ``val_fmt``, ``min_limit``,

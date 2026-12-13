@@ -86,6 +86,10 @@ is not one of the items. `set_items(items, current=None)` replaces the list
 silently: the current text is kept when it is still there, otherwise
 `current` or the first item is selected; `items()` returns the list.
 
+With `label=""` the combo box has no name: no lone "=" and no room kept for a
+name, so it starts at the left edge of its column (for a choice whose items
+name it, such as "Wavelength" / "Frequency" before the matching field).
+
 ## ParameterToggle
 
 A checkbox with an optional formula after its text that changes with the state.
@@ -105,6 +109,11 @@ normalize = ParameterToggle(
 
 Leave `label_on` / `label_off` as `None` to show nothing in that state, or
 both to get a plain checkbox.
+
+`math_text` shows math right after the (plain) text, e.g.
+`ParameterToggle(text="Time unit", math_text=r"T = \tau_R")`; a click on it
+toggles the box like a click on the text. `set_text(text, math_text=None)`
+changes both at run time (the toggle keeps its value).
 
 ## Profile editors
 
@@ -155,6 +164,7 @@ The description can also be given as keyword arguments, which is how a
 | Key | Meaning |
 |-----|---------|
 | `f`, `x` | names of the function and its variable in the formula (LaTeX; default `f`, `x`) |
+| `show_formula` | `False` leaves out the formula box, for an app that shows the formula itself (default `True`); the Symmetric box's tooltip then explains the left and right widths |
 | `a` (pulse) / `y` (step), `x0`, `w`, `wl`, `wr` | `MultiVariableSlider` properties: `label`, `html_label` (Show values table), `unit`, `min_val`, `max_val`, `init_vals`, `val_fmt` (default `"{:.3S}"`), `min_limit`, `max_limit`, `min_limit_inclusive`, `max_limit_inclusive`, `show_range` |
 | `xp` | `FloatSlider` properties of the spacing (`init_val`) |
 | `symmetric`, `arr_length`, `current_idx` | start in symmetric mode (default true), N (default 1), selected index |

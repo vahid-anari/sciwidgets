@@ -334,3 +334,11 @@ def test_panel_page_with_profile_templates(spy):
     assert page.get_value()["t2"] == 9.0 and len(s) == 0
     page.get_widget("t2")._arr_length_sb.setValue(2)
     assert s.calls and s.calls[-1][0] == "t2"
+
+
+def test_show_formula_off_leaves_out_the_formula_box(qapp):
+    from sciwidgets.params.profiles import PulseProfileWidget, StepProfileWidget
+    for cls in (PulseProfileWidget, StepProfileWidget):
+        on, off = cls(), cls(show_formula=False)
+        assert off._f1.parentWidget().isHidden() and not on._f1.parentWidget().isHidden()
+        assert "w_l" in off._symmetric_cb.toolTip() and on._symmetric_cb.toolTip() == ""

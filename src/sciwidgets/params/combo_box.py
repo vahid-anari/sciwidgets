@@ -23,15 +23,21 @@ class ParameterComboBox(ParameterWidgetBase[str]):
         """Initialize the parameter combo-box widget.
 
         Args:
-            label: Parameter name displayed to the left of the combo box.
+            label: Parameter name displayed to the left of the combo box. An
+                empty name ("") shows no name and keeps no room for one: the
+                combo box starts at the left edge (its items name the choice,
+                e.g. "Wavelength" / "Frequency").
             items: Ordered list of selectable string values.
             parent: Optional parent widget.
         """
 
         super().__init__(parent)
 
-        self._label = MathLabel(f"{label}=", alignment=Qt.AlignRight | Qt.AlignVCenter)
-        self._measured_name_width = self._label.sizeHint().width()
+        self._label = MathLabel(f"{label}=" if label else "",
+                                alignment=Qt.AlignRight | Qt.AlignVCenter)
+        self._nameless = not label
+        self._label.setVisible(not self._nameless)
+        self._measured_name_width = 0 if self._nameless else self._label.sizeHint().width()
         combo = QComboBox(self)
         for v in items:
             combo.addItem(v)
@@ -59,6 +65,10 @@ class ParameterComboBox(ParameterWidgetBase[str]):
 
         self._gl.setColumnMinimumWidth(0, self._effective_name_width())
 
+    def _effective_name_width(self) -> int:
+        """No room for a name when there is none (not even the column's shared width)."""
+        return 0 if self._nameless else super()._effective_name_width()
+
     def set_label(self, label: str) -> None:
         """Change the parameter name shown to the left (e.g. n(r) → n(x)).
 
@@ -67,8 +77,10 @@ class ParameterComboBox(ParameterWidgetBase[str]):
         Args:
             label: New name, rendered as math like the one given at construction.
         """
-        self._label.set_text(f"{label}=")
-        self._measured_name_width = self._label.sizeHint().width()
+        self._nameless = not label
+        self._label.set_text(f"{label}=" if label else "")
+        self._label.setVisible(not self._nameless)
+        self._measured_name_width = 0 if self._nameless else self._label.sizeHint().width()
         self._update_layout()
         self.nameWidthChanged.emit(self._measured_name_width)
 

@@ -3,6 +3,21 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
+## 0.17.0 — unreleased
+
+- Disabled math labels are greyed: a `MathLabel` disabled by itself or through a parent (a
+  disabled group, tab or field) now takes the palette's disabled text color, as Qt's own
+  labels do, so the names ("λ =") and units ("(m)") of disabled fields grey with them. Before,
+  only the alpha of the disabled color was used, which the Fusion and macOS styles keep at 1,
+  so the labels stayed black. A label with an explicit `text_color` fades instead.
+- Combo boxes with no name: `label=""` shows no lone "=" and keeps no room for a name, so the
+  combo box starts at the left edge of its column (for choices whose items name them, such as
+  "Wavelength" / "Frequency"). `set_label` can give it a name later.
+- Profile editors: `"show_formula": false` leaves out the formula box (for an app that shows
+  the formula itself); the Symmetric box's tooltip then explains the left and right widths.
+- Toggles: `math_text` shows math after the checkbox text (a click on it toggles the box), and
+  `set_text(text, math_text=None)` changes both at run time.
+
 ## 0.16.0 — 2026-12-12
 
 - What's New, shared by the apps (`sciwidgets.app.whats_new`): after an update to a new minor or

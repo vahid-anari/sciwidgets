@@ -23,17 +23,21 @@ class ParameterToggle(ParameterWidgetBase[bool]):
             label_on: str | None = None,
             label_off: str | None = None,
             checked: bool = True,
+            math_text: str | None = None,
             parent: QWidget | None = None,
     ) -> None:
         """Initialize the toggle widget.
 
         Args:
-            text: Checkbox text.
+            text: Checkbox text (plain).
             label_on: Label shown when the checkbox is checked. ``None`` shows
                 nothing in that state.
             label_off: Label shown when the checkbox is unchecked. ``None``
                 shows nothing in that state.
             checked: Initial checked state.
+            math_text: Math (LaTeX) shown right after ``text``, e.g.
+                ``"T = \\tau_R"``; clicking it toggles the box like its text.
+                ``None`` (default) shows none.
             parent: Optional parent widget.
         """
 
@@ -41,6 +45,10 @@ class ParameterToggle(ParameterWidgetBase[bool]):
 
         self._check = QCheckBox(text, self)
         self._check.setChecked(checked)
+        self._math = MathLabel(math_text or "", alignment=Qt.AlignLeft | Qt.AlignVCenter,
+                               fix_size=True)
+        self._math.setVisible(bool(math_text))
+        self._math.mousePressEvent = self._on_math_pressed
         self._stack: QStackedWidget | None = None
         if label_on is not None or label_off is not None:
             self._stack = QStackedWidget(self)
@@ -62,10 +70,28 @@ class ParameterToggle(ParameterWidgetBase[bool]):
         gl = QHBoxLayout(self)
         gl.setContentsMargins(0, 0, 0, 0)
         gl.addWidget(self._check, 0, Qt.AlignVCenter)
+        gl.addWidget(self._math, 0, Qt.AlignLeft | Qt.AlignVCenter)
         if self._stack is not None:
             gl.addWidget(self._stack, 0, Qt.AlignLeft | Qt.AlignVCenter)
         gl.addStretch(1)
         self._gl = gl
+
+    def set_text(self, text: str, math_text: str | None = None) -> None:
+        """Change the box's text (plain) and the math after it (``None``: none).
+
+        Args:
+            text: New checkbox text.
+            math_text: New math text, or ``None`` to show none.
+        """
+        self._check.setText(text)
+        if math_text:
+            self._math.set_text(math_text)
+        self._math.setVisible(bool(math_text))
+
+    def _on_math_pressed(self, event) -> None:
+        """A click on the math text toggles the box, as a click on its text does."""
+        if self.isEnabled() and event.button() == Qt.LeftButton:
+            self._check.click()
 
     def _sync_label(self, state: bool) -> None:
         """Show the label for the current state (any change)."""
