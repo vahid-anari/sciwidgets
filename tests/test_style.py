@@ -193,3 +193,16 @@ def test_math_label_greys_when_a_parent_is_disabled(qapp):
     box.setEnabled(True)
     qapp.processEvents()
     assert plain._rendered_color == active and red._rendered_color[3] == 1.0
+
+
+def test_math_label_displaystyle_without_latex(qapp):
+    from sciwidgets.labels import math_label as ml
+    assert ml._for_mathtext(r"\eta = \displaystyle\frac{T}{\tau_R}") == r"\eta = \dfrac{T}{\tau_R}"
+    assert ml._for_mathtext(r"\displaystyle\sum_i a_i") == r"\sum_i a_i"
+    was = ml._latex_enabled
+    ml.set_latex_enabled(False)
+    try:
+        label = ml.MathLabel(r"F = \displaystyle\frac{\pi r_p^2}{\lambda L}")
+        assert label.sizeHint().width() > 20              # rendered by mathtext, no error
+    finally:
+        ml.set_latex_enabled(was)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import shutil
 from typing import Optional, List, Dict, Any
 
@@ -14,6 +15,17 @@ from PySide6.QtWidgets import QLabel, QWidget, QMenu
 from PySide6.QtSvg import QSvgRenderer
 
 _latex_enabled: bool = shutil.which("latex") is not None
+
+
+def _for_mathtext(text: str) -> str:
+    """Text written for LaTeX, in a form Matplotlib's mathtext also renders.
+
+    LaTeX without amsmath has ``\\displaystyle`` but no ``\\dfrac``; mathtext has
+    ``\\dfrac`` but no ``\\displaystyle``. So ``\\displaystyle\\frac`` becomes
+    ``\\dfrac`` and any other ``\\displaystyle`` is dropped: an app writes one form.
+    """
+    text = re.sub(r"\\displaystyle\s*\\frac(?![A-Za-z])", r"\\dfrac", text)
+    return re.sub(r"\\displaystyle(?![A-Za-z])\s*", "", text)
 
 
 def set_latex_enabled(enabled: bool) -> None:
@@ -281,6 +293,8 @@ class MathLabel(QLabel):
         Returns:
             bytes: Raw SVG data.
         """
+        if not self._use_tex:
+            text = _for_mathtext(text)
         fig = Figure()
         fig.patch.set_alpha(0.0)  # Transparent background
 

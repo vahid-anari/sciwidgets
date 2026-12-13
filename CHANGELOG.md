@@ -15,6 +15,10 @@ From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version'
   "Wavelength" / "Frequency"). `set_label` can give it a name later.
 - Profile editors: `"show_formula": false` leaves out the formula box (for an app that shows
   the formula itself); the Symmetric box's tooltip then explains the left and right widths.
+- Math labels write one form for LaTeX and mathtext: without LaTeX, `\displaystyle\frac` is
+  rendered as `\dfrac` and any other `\displaystyle` is left out (mathtext has no
+  `\displaystyle`, LaTeX without amsmath no `\dfrac`). Before, such a label stayed empty when
+  LaTeX was not installed.
 - Toggles: `math_text` shows math after the checkbox text (a click on it toggles the box), and
   `set_text(text, math_text=None)` changes both at run time.
 
