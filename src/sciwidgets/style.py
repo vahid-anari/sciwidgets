@@ -16,7 +16,9 @@ the system again, and ``set_sci_colors`` changes the widgets' own colors
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Tuple, Union
+import gc
+from contextlib import contextmanager
+from typing import Dict, Iterator, Optional, Tuple, Union
 
 from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette, QPen
@@ -190,6 +192,25 @@ def color_scheme() -> str:
     return _scheme
 
 
+@contextmanager
+def _collector_paused() -> Iterator[None]:
+    """Keep Python's garbage collector from running while Qt walks over every widget.
+
+    Setting the application's palette or style sheet sends an event to each
+    widget in turn, and a widget written in Python handles it in Python, where
+    the collector may run. If it frees widgets that only a reference cycle kept
+    (a page or dialog the app has dropped), Qt can reach a deleted widget later
+    in the same walk and the app crashes. Paused, the collector runs afterwards.
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
 def set_color_scheme(app: QApplication, scheme: str) -> None:
     """Show the app in light or dark colors, or follow the system again.
 
@@ -214,11 +235,12 @@ def set_color_scheme(app: QApplication, scheme: str) -> None:
     if hasattr(hints, "setColorScheme"):  # Qt 6.8+
         hints.setColorScheme({"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark,
                               "system": Qt.ColorScheme.Unknown}[scheme])
-    app.setPalette(QPalette())  # back to the platform's own palette
-    if scheme == "dark" and not is_dark(app.palette()):
-        app.setPalette(dark_palette())
-    elif scheme == "light" and is_dark(app.palette()):
-        app.setPalette(app.style().standardPalette())
+    with _collector_paused():  # every widget hears of the new palette
+        app.setPalette(QPalette())  # back to the platform's own palette
+        if scheme == "dark" and not is_dark(app.palette()):
+            app.setPalette(dark_palette())
+        elif scheme == "light" and is_dark(app.palette()):
+            app.setPalette(app.style().standardPalette())
 
 
 class SciStyle(QProxyStyle):
@@ -440,7 +462,8 @@ class _SchemeWatcher(QObject):
         self.dark = is_dark(app.palette())
         sheet = sci_style_sheet(app) + self.extra
         if force or sheet != app.styleSheet():
-            app.setStyleSheet(sheet)
+            with _collector_paused():  # every widget is polished again
+                app.setStyleSheet(sheet)
 
 
 def apply_sci_style(app: QApplication, extra_style_sheet: str = "",

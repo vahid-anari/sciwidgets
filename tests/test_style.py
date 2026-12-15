@@ -206,3 +206,31 @@ def test_math_label_displaystyle_without_latex(qapp):
         assert label.sizeHint().width() > 20              # rendered by mathtext, no error
     finally:
         ml.set_latex_enabled(was)
+
+
+def test_no_garbage_collection_while_qt_walks_the_widgets(qapp, scheme):
+    """Switching the scheme sends every widget an event; a Python handler must not run the
+    garbage collector then (freeing dropped widgets during Qt's walk can crash the app)."""
+    import gc
+
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QWidget
+
+    from sciwidgets.style import _SchemeWatcher
+
+    seen = []
+
+    class Watcher(QWidget):
+        def changeEvent(self, event):
+            if event.type() in (QEvent.PaletteChange, QEvent.StyleChange):
+                seen.append(gc.isenabled())
+            super().changeEvent(event)
+
+    w = Watcher()
+    w.ensurePolished()
+    if not any(isinstance(o, _SchemeWatcher) for o in qapp.children()):
+        pytest.skip("no sciwidgets style sheet on this app")
+    scheme("dark")
+    scheme("light")
+    assert seen and not any(seen)
+    assert gc.isenabled()

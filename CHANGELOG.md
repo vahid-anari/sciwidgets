@@ -4,6 +4,7 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/s
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
 ## 0.17.0 — unreleased
+- Switching light and dark (`set_color_scheme`, and the style sheet applied again after it) no longer crashes now and then: Python's garbage collector is paused while Qt sends every widget the change, so it cannot free a dropped page or dialog in the middle of that walk.
 
 - Line edits whose unit and name are chosen from combo boxes. `ParameterLineEdit(unit_choices=...)`
   shows the unit as a combo box; `label_choices=...` makes the name a combo box too, for a field
