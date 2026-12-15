@@ -395,11 +395,13 @@ def test_math_combo_box_colors(qapp, monkeypatch):
     vpal = box.view().palette()                            # the list's rows: Text, as an item view
     assert box._current_colors("list")[:2] == (vpal.color(QPalette.Active, QPalette.Text).getRgbF(),
                                                vpal.color(QPalette.Disabled, QPalette.Text).getRgbF())
-    # a combo box's own palette (macOS gives combo boxes a grey WindowText) does not grey the box
-    grey = QPalette(pal)
-    grey.setColor(QPalette.Active, QPalette.WindowText, QColor(128, 128, 128))
-    box.setPalette(grey)
-    assert box._current_colors()[0] == want["normal"]
+    # macOS gives text colors 85 % opacity: the items are painted opaque, as a MathLabel's text
+    mac = QPalette(pal)
+    mac.setColor(QPalette.Active, QPalette.ButtonText, QColor(0, 0, 0, 216))
+    mac.setColor(QPalette.Active, QPalette.HighlightedText, QColor(255, 255, 255, 216))
+    box.setPalette(mac)
+    normal, _, selected = box._current_colors()
+    assert normal == (0.0, 0.0, 0.0, 1.0) and selected == (1.0, 1.0, 1.0, 1.0)
     box.setPalette(pal)
     for state, rgba in want.items():                       # each state in its color, on a clear canvas
         img = QImage(60, 30, QImage.Format_ARGB32_Premultiplied)

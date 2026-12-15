@@ -4,7 +4,7 @@ Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/s
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
 ## 0.17.0 — unreleased
-- `MathComboBox` items take the colors Qt gives a combo box's own text (`ButtonText` in the box, `Text` in the list), not `WindowText`: on macOS a combo box's palette has a grey `WindowText`, which made the items look faded.
+- `MathComboBox` items take the colors Qt gives a combo box's own text (`ButtonText` in the box, `Text` in the list), made opaque: macOS gives text colors 85 % opacity, which made the thin math strokes look grey beside a `MathLabel`.
 - Switching light and dark (`set_color_scheme`, and the style sheet applied again after it) no longer crashes now and then: Python's garbage collector is paused while Qt sends every widget the change, so it cannot free a dropped page or dialog in the middle of that walk.
 
 - Line edits whose unit and name are chosen from combo boxes. `ParameterLineEdit(unit_choices=...)`

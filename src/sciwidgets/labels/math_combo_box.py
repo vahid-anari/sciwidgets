@@ -128,8 +128,9 @@ class MathComboBox(QComboBox):
           when painting, so it follows light and dark mode: the box's
           ``ButtonText``, the list rows' ``Text`` and the highlighted row's
           ``HighlightedText``; disabled, the palette's disabled color of the
-          same role. (Not ``WindowText``: on macOS a combo box has a palette of
-          its own, whose ``WindowText`` is a grey.)
+          same role. The normal and highlighted colors are made opaque: macOS
+          gives text colors 85 % opacity, which makes thin math strokes look
+          grey beside a ``MathLabel`` (whose palette there is opaque).
 
     Signals:
         currentKeyChanged (object): The user picked another item; sends its
@@ -263,10 +264,17 @@ class MathComboBox(QComboBox):
             pal, role = self.view().palette(), QPalette.Text
         else:
             pal, role = self.palette(), QPalette.ButtonText
+        def opaque(color: QColor) -> Rgba:
+            # macOS gives text colors 85 % opacity (its label color); the thin strokes of
+            # math text then look grey beside a MathLabel, whose palette is opaque
+            color = QColor(color)
+            color.setAlphaF(1.0)
+            return color.getRgbF()
+
         return (
-            QColor(pal.color(QPalette.Active, role)).getRgbF(),
+            opaque(pal.color(QPalette.Active, role)),
             QColor(pal.color(QPalette.Disabled, role)).getRgbF(),
-            QColor(pal.color(QPalette.Active, QPalette.HighlightedText)).getRgbF(),
+            opaque(pal.color(QPalette.Active, QPalette.HighlightedText)),
         )
 
     def _layout(self) -> Tuple[int, int, int]:
