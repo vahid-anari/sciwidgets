@@ -68,7 +68,8 @@ transparency, like other Qt widgets.
 
 A combo box whose items are math text, for choices such as units or symbols.
 Qt draws plain text only in combo boxes, so each item is rendered like a
-`MathLabel` and shown as a picture, in the closed box and in its list:
+`MathLabel` (to SVG) and painted as a vector when the box paints, in the closed
+box and in its list:
 
 ```python
 from sciwidgets.labels import MathComboBox
@@ -88,9 +89,16 @@ widgets, so "[λ ▾] =" looks like "λ ="), `use_tex`, `parent`.
 
 The box is as narrow as its widest item allows and as tall as an ordinary
 combo box (taller only for an item that would not fit, such as a fraction);
-items share a baseline. Pictures are sharp on HiDPI screens, follow light and
-dark mode, grey when the box is disabled, and are cached: the same text,
-color and size is rendered once, also across boxes. `ParameterLineEdit` uses
+items share a baseline. The items have empty text and no icon: the box lets
+the style draw its frame and arrow, then paints the current item's SVG in the
+style's edit field; the list has an item delegate that lets the style draw the
+row and its selection, then paints the item. As no picture is made, the items
+are exactly as sharp as a `MathLabel` on any screen and zoom (HiDPI and Retina
+included). They take the palette's text color when painted, so they follow
+light and dark mode; they grey when the box (or a row) is disabled, and the
+highlighted row of the list takes the highlighted-text color. Renderings are
+cached: the same text, color and size is rendered once, also across boxes.
+The LaTeX text of each item is its accessible text. `ParameterLineEdit` uses
 it for [names and units to choose from](params.md#choosing-the-unit-and-the-name).
 
 ## LaTeX or mathtext

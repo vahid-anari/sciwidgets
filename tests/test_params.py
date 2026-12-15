@@ -262,11 +262,13 @@ def _pick(combo, key):
 
 
 def test_math_combo_box_keys_and_signal(qapp, spy):
+    from PySide6.QtCore import Qt
     from sciwidgets.labels import MathComboBox
     box = MathComboBox([r"\lambda", (r"\nu", "frequency")])
     s = spy(box.currentKeyChanged)
     assert box.keys() == [r"\lambda", "frequency"] and box.current_key() == r"\lambda"
-    assert all(box.itemText(i) == "" and not box.itemIcon(i).isNull() for i in range(box.count()))
+    assert all(box.itemText(i) == "" and box.itemIcon(i).isNull() for i in range(box.count()))   # painted, no icons
+    assert [box.itemData(i, Qt.AccessibleTextRole) for i in range(box.count())] == [r"\lambda", r"\nu"]
     box.set_current_key("frequency")                       # silent
     assert box.current_key() == "frequency" and len(s) == 0
     _pick(box, r"\lambda")
@@ -282,8 +284,23 @@ def test_math_combo_box_keys_and_signal(qapp, spy):
         box.set_items([("a", 1), ("b", 1)])
 
 
-def test_math_combo_box_size_icons_and_cache(qapp):
-    from PySide6.QtGui import QIcon
+def _ink(image, background=None):
+    """Return the color of the pixel of an image farthest from its background (the first pixel by default)."""
+    from PySide6.QtGui import QColor
+    bg = QColor(background) if background is not None else image.pixelColor(0, 0)
+
+    def far(c):
+        return abs(c.red() - bg.red()) + abs(c.green() - bg.green()) + abs(c.blue() - bg.blue()) + abs(c.alpha() - bg.alpha())
+    return max((image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height())), key=far)
+
+
+def _close(color, rgba, tol=40):
+    from PySide6.QtGui import QColor
+    want = QColor.fromRgbF(*rgba)
+    return all(abs(a - b) <= tol for a, b in zip(color.getRgb()[:3], want.getRgb()[:3]))
+
+
+def test_math_combo_box_sizes_and_cache(qapp):
     from PySide6.QtWidgets import QComboBox
     from sciwidgets.labels import MathComboBox, math_combo_box as mcb
     from sciwidgets.labels.math_label import render_math_svg
@@ -291,31 +308,120 @@ def test_math_combo_box_size_icons_and_cache(qapp):
     plain.addItem("mm")
     box = MathComboBox([r"\mathrm{m}", r"\mu\mathrm{m}", r"\tau_0"])
     assert box.sizeHint().height() == plain.sizeHint().height()        # as tall as an ordinary combo box
-    icon = box.iconSize()
+    slot = box._layout()
     tall = MathComboBox([r"\mu\mathrm{m}", r"\displaystyle\frac{a}{b}"])    # taller only where an item needs it
-    assert tall.sizeHint().height() >= tall.iconSize().height() + 4 > plain.sizeHint().height()
-    assert box.sizeHint().width() <= icon.width() + 40                 # no room for text it does not have
+    assert tall.sizeHint().height() >= tall._layout()[1] + 4 > plain.sizeHint().height()
+    assert box.sizeHint().width() <= slot[0] + 40                      # no room for text it does not have
     wide = MathComboBox([r"\mathrm{a\ much\ longer\ unit}"])
-    assert wide.iconSize().width() > icon.width() and wide.sizeHint().width() > box.sizeHint().width()
+    assert wide._layout()[0] > slot[0] and wide.sizeHint().width() > box.sizeHint().width()
     assert box.width_for_items([r"\mathrm{a\ much\ longer\ unit}"]) == wide.sizeHint().width()
+    assert box.minimumSizeHint() == box.sizeHint()
 
-    # one pixmap per state, at the device pixel ratio, and the three differ in color only
-    dpr = box.devicePixelRatioF()
-    pixmaps = [box.itemIcon(1).pixmap(icon, dpr, mode) for mode in (QIcon.Normal, QIcon.Disabled, QIcon.Selected)]
-    assert all(p.devicePixelRatio() == dpr and p.deviceIndependentSize().toSize() == icon for p in pixmaps)
-    normal, disabled = pixmaps[0].toImage(), pixmaps[1].toImage()
-    assert normal != disabled
-    ink = max(((x, y) for x in range(normal.width()) for y in range(normal.height())),
-              key=lambda p: normal.pixelColor(*p).alpha())
-    grey = box.palette().color(QPalette.Disabled, QPalette.WindowText)
-    assert normal.pixelColor(*ink).alpha() > 200
-    assert abs(disabled.pixelColor(*ink).red() - grey.red()) <= 40     # MathLabel's disabled grey
-
-    # a second box with the same items renders nothing again
-    svgs, pix = render_math_svg.cache_info().misses, mcb._item_pixmap.cache_info().misses
+    # a second box with the same items renders nothing again, also when painted
+    box.grab()
+    svgs, renderers = render_math_svg.cache_info().misses, mcb._item_renderer.cache_info().misses
     again = MathComboBox([r"\mathrm{m}", r"\mu\mathrm{m}", r"\tau_0"])
-    assert render_math_svg.cache_info().misses == svgs and mcb._item_pixmap.cache_info().misses == pix
-    assert again.iconSize() == icon
+    again.grab()
+    assert render_math_svg.cache_info().misses == svgs and mcb._item_renderer.cache_info().misses == renderers
+    assert again._layout() == slot and again.sizeHint() == box.sizeHint()
+
+
+def test_math_combo_box_paints_vectors_not_pixmaps(qapp, monkeypatch):
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QImage, QPainter, QPixmap
+    from sciwidgets.labels import MathComboBox, math_combo_box as mcb
+    box = MathComboBox([r"\mathrm{m}", r"\lambda"])
+    assert all(box.itemIcon(i).isNull() for i in range(box.count()))
+    assert box.itemDelegate() is box._delegate and isinstance(box._delegate, mcb._MathItemDelegate)
+    box.setStyleSheet("QComboBox { padding: 1px; }")                   # a style change keeps the delegate
+    box.setStyleSheet("")
+    assert box.itemDelegate() is box._delegate
+
+    # painting at ratio 2 renders the SVG at paint time, into the 2x device
+    painted = []
+    original = mcb._item_renderer
+    monkeypatch.setattr(mcb, "_item_renderer", lambda *a: painted.append(a) or original(*a))
+    size = box.sizeHint()
+    box.resize(size)
+    hi = QPixmap(size * 2)
+    hi.setDevicePixelRatio(2.0)
+    hi.fill(Qt.white)
+    box.render(hi)
+    assert painted and painted[-1][0] == r"$\mathrm{m}$"
+    lo = QPixmap(size)
+    lo.fill(Qt.white)
+    box.render(lo)
+    # the 2x picture has detail of its own: not the 1x one blown up (2x2 blocks of one color)
+    hi_img = hi.toImage().convertToFormat(QImage.Format_RGB32)
+    up = lo.toImage().convertToFormat(QImage.Format_RGB32).scaled(hi_img.size(), Qt.IgnoreAspectRatio,
+                                                                  Qt.FastTransformation)
+    field = range(4, 2 * min(size.width() - 20, 30)), range(4, 2 * size.height() - 4)
+    split = sum(1 for x in field[0][::2] for y in field[1][::2]
+                if len({hi_img.pixel(x + i, y + j) for i in (0, 1) for j in (0, 1)}) > 1)
+    assert split > 10 and hi_img != up
+
+    # the list's rows: room for the item, as tall as the box at least (or the item + 2)
+    view = box.view()
+    width, height, _ = box._layout()
+    ordinary = box._hint_for_slot(0, 0).height()
+    for i in range(box.count()):
+        hint = view.sizeHintForRow(i)
+        assert hint >= max(height + 2, ordinary)
+    tall = MathComboBox([r"\mu\mathrm{m}", r"\displaystyle\frac{a}{b}"])
+    assert tall.view().sizeHintForRow(1) >= tall._layout()[1] + 2 > ordinary
+    assert box._delegate.sizeHint(_view_option(view), box.model().index(0, 0)).width() >= width
+
+
+def _view_option(view):
+    from PySide6.QtWidgets import QStyleOptionViewItem
+    opt = QStyleOptionViewItem()
+    opt.initFrom(view)
+    opt.widget = view
+    return opt
+
+
+def test_math_combo_box_colors(qapp, monkeypatch):
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QStyle
+    from sciwidgets.labels import MathComboBox
+    box = MathComboBox([r"\mathrm{m}", r"\mathrm{mm}"])
+    pal = box.palette()
+    want = {"normal": pal.color(QPalette.Active, QPalette.WindowText).getRgbF(),
+            "disabled": pal.color(QPalette.Disabled, QPalette.WindowText).getRgbF(),
+            "selected": pal.color(QPalette.Active, QPalette.HighlightedText).getRgbF()}
+    assert box._current_colors() == tuple(want[k] for k in ("normal", "disabled", "selected"))
+    for state, rgba in want.items():                       # each state in its color, on a clear canvas
+        img = QImage(60, 30, QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        box._paint_item(p, 1, QRect(0, 0, 60, 30), state)
+        p.end()
+        ink = _ink(img, Qt.transparent)
+        assert ink.alpha() > 200 and _close(ink, rgba), state
+
+    # the closed box: normal, or grey when disabled
+    box.resize(box.sizeHint())
+    assert _close(_ink(box.grab().toImage().copy(4, 3, 20, box.height() - 6)), want["normal"])
+    box.setEnabled(False)
+    img = box.grab().toImage().copy(4, 3, 20, box.height() - 6)
+    assert _close(_ink(img), want["disabled"], 60)
+    box.setEnabled(True)
+
+    # the list: selected rows take HighlightedText, disabled rows the disabled grey
+    seen = []
+    monkeypatch.setattr(box, "_paint_item", lambda painter, row, rect, state: seen.append((row, state)))
+    view = box.view()
+    for flags, expected in ((QStyle.State_Enabled | QStyle.State_Selected, "selected"),
+                            (QStyle.State_Enabled, "normal"), (QStyle.State_None, "disabled")):
+        opt = _view_option(view)
+        opt.rect = QRect(0, 0, 60, 24)
+        opt.state = flags
+        img = QImage(60, 24, QImage.Format_ARGB32_Premultiplied)
+        p = QPainter(img)
+        box._delegate.paint(p, opt, box.model().index(1, 0))
+        p.end()
+        assert seen[-1] == (1, expected)
 
 
 def test_math_combo_box_follows_the_palette(qapp):
@@ -324,17 +430,19 @@ def test_math_combo_box_follows_the_palette(qapp):
     box = MathComboBox([r"\lambda"])
     box.show()
     qapp.processEvents()
-    light = box._colors
+    light = box._current_colors()
     try:
         set_color_scheme(qapp, "dark")
         qapp.processEvents()
-        qapp.processEvents()                               # the check runs from the event loop
-        assert box._colors != light and box._colors[0][:3] == (1.0, 1.0, 1.0)
+        qapp.processEvents()
+        assert box._current_colors() != light and box._current_colors()[0][:3] == (1.0, 1.0, 1.0)
+        ink = _ink(box.grab().toImage().copy(4, 3, 16, box.height() - 6))
+        assert ink.red() > 200 and ink.green() > 200                       # painted in the new color
     finally:
         set_color_scheme(qapp, "system")
         qapp.processEvents()
         qapp.processEvents()
-    assert box._colors == light
+    assert box._current_colors() == light
     box.close()
 
 
@@ -653,7 +761,7 @@ def test_line_edit_choices_layout_focus_and_disabled(qapp):
     assert eq.geometry().right() + 1 == edit.geometry().left() == left     # the field where a plain row has it
     assert 0 <= unit.geometry().left() - edit.geometry().right() <= 8
     assert abs(name.height() - edit.height()) <= 2 and abs(unit.height() - edit.height()) <= 2
-    assert name.iconSize().height() <= name.height() - 4                   # the picture is not cut
+    assert name._layout()[1] <= name.height() - 4                          # the item is not cut
     # tab order: name -> field -> unit
     assert name.nextInFocusChain() is edit
     chain, nxt = [], edit.nextInFocusChain()

@@ -26,8 +26,9 @@ From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version'
 - Units with an upright micro sign: write the character, `"\\mathrm{µm}"`; it is upright with LaTeX
   and with mathtext (`\mu` is italic).
 - `MathComboBox` (`sciwidgets.labels`): a combo box with math items, rendered like `MathLabel`
-  (LaTeX or mathtext) as pictures in the box and its list; keys per item, sharp on HiDPI, light and
-  dark mode, greyed when disabled. Math rendering is now cached (`render_math_svg`): a label or item
+  (LaTeX or mathtext) and painted as vector SVG in the box and its list (no icons or pixmaps), so the
+  items are as sharp as the `MathLabel`s beside them on any screen; keys per item, light and dark
+  mode, greyed when disabled. Math rendering is now cached (`render_math_svg`): a label or item
   with the same text, size and color is rendered once per run.
 - Disabled math labels are greyed: a `MathLabel` disabled by itself or through a parent (a
   disabled group, tab or field) now takes the palette's disabled text color, as Qt's own

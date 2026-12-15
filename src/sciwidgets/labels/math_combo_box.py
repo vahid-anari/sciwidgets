@@ -6,10 +6,11 @@ import math
 from functools import lru_cache
 from typing import Any, List, Optional, Sequence, Tuple
 
-from PySide6.QtCore import QByteArray, QEvent, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtCore import QByteArray, QEvent, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QComboBox, QSizePolicy, QStyle, QStyleOptionComboBox, QWidget
+from PySide6.QtWidgets import (QApplication, QComboBox, QSizePolicy, QStyle, QStyleOptionComboBox,
+                               QStyleOptionViewItem, QStyledItemDelegate, QStylePainter, QWidget)
 
 from . import math_label as _ml
 from .math_label import math_text_metrics, render_math_svg
@@ -18,11 +19,9 @@ Rgba = Tuple[float, float, float, float]
 Item = Tuple[str, Any]
 
 _SIDE_MARGIN = 1
-"""Pixels left and right of an item's picture, for ink that overhangs its box (italics)."""
-_ICON_TEXT_GAP = 4
-"""Room Qt keeps after an item's icon for its (here empty) text."""
-_DPR_CHANGE = getattr(QEvent, "DevicePixelRatioChange", None)
-"""Sent when a widget moves to a screen with another pixel ratio (Qt 6.6 and later)."""
+"""Pixels left and right of an item's text, for ink that overhangs its box (italics)."""
+_LABEL_GAP = 4
+"""Room around an item, half on each side, as Qt keeps around an icon (sizes and positions as with icons)."""
 _BASELINE_SHIFT = 1.0
 """Pixels the items stand lower than the line-box middle asks for, to stand on the
 baseline of the number in a line edit beside the box (measured, both engines)."""
@@ -37,58 +36,99 @@ def _item_size(text: str, font_size: float, use_tex: bool) -> Tuple[float, float
     Width and height are those of the unpadded SVG (its view box); the color
     does not change them, so the picture is taken in opaque black.
     """
-    renderer = QSvgRenderer(QByteArray(render_math_svg(text, font_size, 0.0, (0.0, 0.0, 0.0, 1.0), use_tex)))
-    box = renderer.viewBoxF()
+    box = _item_renderer(text, font_size, (0.0, 0.0, 0.0, 1.0), use_tex).viewBoxF()
     ascent, descent, _ = math_text_metrics(text, font_size, use_tex)
     return box.width(), box.height(), ascent, descent
 
 
 @lru_cache(maxsize=2048)
-def _item_pixmap(text: str, font_size: float, color: Rgba, use_tex: bool, dpr: float,
-                 width: int, height: int, baseline_y: int) -> QPixmap:
-    """Return an item drawn on a transparent ``width`` x ``height`` canvas (cached).
+def _item_renderer(text: str, font_size: float, color: Rgba, use_tex: bool) -> QSvgRenderer:
+    """Return a renderer of an item's SVG (cached per text, size, color and engine).
 
-    The text starts at the left and stands on the line ``baseline_y`` pixels
-    below the top, so the items of one combo box share a baseline. The pixmap
-    has ``dpr`` device pixels per pixel.
+    The SVG comes from :func:`render_math_svg` without padding; it is painted
+    as a vector at paint time, as :class:`MathLabel` paints its text, so it is
+    as sharp as the screen and the zoom allow. No pixmap is made.
     """
-    svg = render_math_svg(text, font_size, 0.0, color, use_tex)
-    renderer = QSvgRenderer(QByteArray(svg))
-    box = renderer.viewBoxF()
-    _, _, baseline = math_text_metrics(text, font_size, use_tex)
+    return QSvgRenderer(QByteArray(render_math_svg(text, font_size, 0.0, color, use_tex)))
 
-    pixmap = QPixmap(max(1, round(width * dpr)), max(1, round(height * dpr)))
-    pixmap.setDevicePixelRatio(dpr)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    # one SVG point is one pixel, as in MathLabel
-    renderer.render(painter, QRectF(_SIDE_MARGIN, baseline_y - (box.height() - baseline),
-                                    box.width(), box.height()))
-    painter.end()
-    return pixmap
+
+class _MathItemDelegate(QStyledItemDelegate):
+    """Draws the rows of a :class:`MathComboBox`'s list: the style's row with no text, then the item's SVG."""
+
+    def __init__(self, combo: "MathComboBox") -> None:
+        super().__init__(combo)
+        self._combo = combo
+
+    def _option(self, option: QStyleOptionViewItem, index) -> QStyleOptionViewItem:
+        """Return the style option of a row, with no text and no icon."""
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        opt.icon = QIcon()
+        opt.features &= ~QStyleOptionViewItem.HasDecoration
+        return opt
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        """Let the style draw the row (background, selection) and paint the item on it."""
+        opt = self._option(option, index)
+        widget = opt.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)
+        rect = style.subElementRect(QStyle.SE_ItemViewItemText, opt, widget)
+        if not rect.isValid():
+            rect = opt.rect
+        # the margins the style keeps around a row's text (QCommonStyle's CE_ItemViewItem)
+        margin = style.pixelMetric(QStyle.PM_FocusFrameHMargin, None, widget) + 1
+        rect = rect.adjusted(margin, 0, -margin, 0)
+        if not opt.state & QStyle.State_Enabled:
+            state = "disabled"
+        elif opt.state & QStyle.State_Selected:
+            state = "selected"
+        else:
+            state = "normal"
+        self._combo._paint_item(painter, index.row(), rect, state)
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
+        """Return a row's size: room for the widest and tallest item.
+
+        A row is at least as tall as the style's row and as an ordinary
+        combo box in the same font, so the list is as easy to click as before.
+        """
+        base = super().sizeHint(self._option(option, index), index)
+        width, height, _ = self._combo._layout()
+        widget = option.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        margin = 2 * (style.pixelMetric(QStyle.PM_FocusFrameHMargin, None, widget) + 1)
+        ordinary = self._combo._hint_for_slot(0, 0).height()
+        return QSize(max(base.width(), width + _LABEL_GAP + margin),
+                     max(base.height(), height + 2, ordinary))
 
 
 class MathComboBox(QComboBox):
     """Combo box whose items are math text (LaTeX), e.g. a choice of units.
 
     Qt's combo boxes draw plain text only, so every item is rendered by the
-    engine of :class:`MathLabel` (LaTeX when enabled, otherwise mathtext) into
-    a picture and shown as the item's icon, with empty text, in the closed
-    box and in its list. Each item has a key (its user data), by default its
-    LaTeX text; the selection is read and set by key.
+    engine of :class:`MathLabel` (LaTeX when enabled, otherwise mathtext) to
+    SVG, and painted as a vector at paint time, as ``MathLabel`` paints: in
+    the closed box (``paintEvent``: the style draws the frame and the arrow,
+    the item goes into the style's edit field) and in its list (an item
+    delegate: the style draws the row and the selection). Items have empty
+    text and no icon, so the text is exactly as sharp as a ``MathLabel``'s
+    on any screen and zoom. Each item has a key (its user data), by default
+    its LaTeX text; the selection is read and set by key.
 
     Notes:
         - The items share a baseline and start at the left; the box is as
           narrow as its widest item allows and as tall as an ordinary combo
           box (taller only if an item does not fit).
-        - Pictures are cached per text, color, size and device pixel ratio;
-          nothing is rendered twice, also not by another combo box.
+        - The SVG renderers are cached per text, color, size and engine;
+          nothing is rendered twice, also not by another combo box. No
+          pixmaps are made, so nothing depends on the device pixel ratio.
         - The text takes the palette's ``WindowText`` color, like a
-          ``MathLabel``, and is rendered again when the palette changes
-          (light or dark mode). A disabled box shows its items in the
-          palette's disabled text color; the highlighted item of the list
-          takes ``HighlightedText``.
+          ``MathLabel``, chosen when painting, so it follows light and dark
+          mode. A disabled box (or row) shows its items in the palette's
+          disabled text color; the highlighted row of the list takes
+          ``HighlightedText``.
 
     Signals:
         currentKeyChanged (object): The user picked another item; sends its
@@ -120,10 +160,10 @@ class MathComboBox(QComboBox):
         self._font_size = float(font_size)
         self._use_tex = _ml.latex_enabled() and use_tex
         self._items: List[Item] = []
-        self._colors: Optional[Tuple[Rgba, Rgba, Rgba]] = None
-        self._dpr = 0.0
-        self._color_check_pending = False
         self._last_key: Any = None
+        # kept here as well: Qt does not own a delegate set with setItemDelegate
+        self._delegate = _MathItemDelegate(self)
+        self.setItemDelegate(self._delegate)
 
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.activated.connect(self._on_activated)
@@ -166,7 +206,7 @@ class MathComboBox(QComboBox):
             self.clear()
             self._items = new
             for text, key in new:
-                self.addItem(QIcon(), "", key)
+                self.addItem("", key)
                 self.setItemData(self.count() - 1, text, Qt.AccessibleTextRole)
             keys = [k for _, k in new]
             for wanted in (old, current):
@@ -178,7 +218,8 @@ class MathComboBox(QComboBox):
         finally:
             self.blockSignals(blocked)
         self._last_key = self.current_key()
-        self._render_items(force=True)
+        self.updateGeometry()
+        self.update()
 
     def current_key(self) -> Any:
         """Return the key of the selected item (``None`` without items)."""
@@ -218,31 +259,47 @@ class MathComboBox(QComboBox):
             QColor(pal.color(QPalette.Active, QPalette.HighlightedText)).getRgbF(),
         )
 
-    def _render_items(self, force: bool = False) -> None:
-        """Give every item its icon, if colors or pixel ratio changed (or with ``force``)."""
-        colors, dpr = self._current_colors(), float(self.devicePixelRatioF())
-        if not force and colors == self._colors and dpr == self._dpr:
-            return
-        self._colors, self._dpr = colors, dpr
+    def _layout(self) -> Tuple[int, int, int]:
+        """Return the width, the height and the baseline (from the top) of the items' slot.
+
+        ``(0, 0, 0)`` without items.
+        """
         if not self._items:
+            return 0, 0, 0
+        return self._canvas([f"${text}$" for text, _ in self._items])
+
+    def _paint_item(self, painter: QPainter, index: int, rect: QRect, state: str) -> None:
+        """Paint an item as vector SVG at the left of ``rect``, vertically centered.
+
+        The item's slot (see ``_layout``) is placed as Qt places an icon of
+        that size; the text stands on the slot's baseline.
+
+        Args:
+            painter: Painter of the box or of the list.
+            index: Row of the item.
+            rect: The style's room for the item's text.
+            state: ``"normal"``, ``"disabled"`` or ``"selected"`` (its color).
+        """
+        if not 0 <= index < len(self._items):
             return
+        width, height, baseline_y = self._layout()
+        normal, disabled, selected = self._current_colors()
+        color = {"normal": normal, "disabled": disabled, "selected": selected}[state]
+        text = f"${self._items[index][0]}$"
+        renderer = _item_renderer(text, self._font_size, color, self._use_tex)
+        box = renderer.viewBoxF()
+        _, _, baseline = math_text_metrics(text, self._font_size, self._use_tex)
 
-        texts = [f"${text}$" for text, _ in self._items]
-        width, height, baseline_y = self._canvas(texts)
-
-        normal, disabled, selected = colors
-        for i, t in enumerate(texts):
-            icon = QIcon()
-            for color, mode in ((normal, QIcon.Normal), (disabled, QIcon.Disabled), (selected, QIcon.Selected)):
-                pixmap = _item_pixmap(t, self._font_size, color, self._use_tex, dpr, width, height, baseline_y)
-                icon.addPixmap(pixmap, mode, QIcon.Off)
-            self.setItemIcon(i, icon)
-
-        size = QSize(width, height)
-        if size != self.iconSize():
-            self.setIconSize(size)
-        self.updateGeometry()
-        self.update()
+        slot = QStyle.alignedRect(self.layoutDirection(), Qt.AlignLeft | Qt.AlignVCenter,
+                                  QSize(width + _LABEL_GAP, rect.height()), rect)
+        left = slot.left() + _LABEL_GAP // 2
+        top = slot.top() + (slot.height() - height) // 2
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        # one SVG point is one pixel, as in MathLabel
+        renderer.render(painter, QRectF(left + _SIDE_MARGIN, top + baseline_y - (box.height() - baseline),
+                                        box.width(), box.height()))
+        painter.restore()
 
     def _canvas(self, texts: Sequence[str]) -> Tuple[int, int, int]:
         """Return the width, the height and the baseline (from the top) of the pictures of some items."""
@@ -263,14 +320,21 @@ class MathComboBox(QComboBox):
         baseline_y = max(math.ceil(ascent), min(baseline_y, height - math.ceil(descent)))
         return width, height, baseline_y
 
-    def _hint_for_icon(self, icon: QSize) -> QSize:
-        """Return the size of the box for a given size of its pictures."""
+    def _hint_for_slot(self, width: int, height: int) -> QSize:
+        """Return the size of the box for a given size of its items' slot."""
         self.ensurePolished()
+        opt = self._style_option()
+        contents = QSize(width + _LABEL_GAP, max(self.fontMetrics().height(), 14) + 2)
+        size = self.style().sizeFromContents(QStyle.CT_ComboBox, opt, contents, self)
+        return QSize(size.width(), max(size.height(), height + _FIELD_FRAME))
+
+    def _style_option(self) -> QStyleOptionComboBox:
+        """Return the box's style option with no text and no icon (the style draws no label)."""
         opt = QStyleOptionComboBox()
         self.initStyleOption(opt)
-        contents = QSize(icon.width() + _ICON_TEXT_GAP, max(self.fontMetrics().height(), 14) + 2)
-        size = self.style().sizeFromContents(QStyle.CT_ComboBox, opt, contents, self)
-        return QSize(size.width(), max(size.height(), icon.height() + _FIELD_FRAME))
+        opt.currentText = ""
+        opt.currentIcon = QIcon()
+        return opt
 
     def width_for_items(self, items: Sequence[str | Tuple[str, Any]]) -> int:
         """Return the width this box would have with other items.
@@ -283,39 +347,36 @@ class MathComboBox(QComboBox):
         """
         texts = [f"${item if isinstance(item, str) else item[0]}$" for item in items]
         if not texts:
-            return self._hint_for_icon(QSize(0, 0)).width()
+            return self._hint_for_slot(0, 0).width()
         width, height, _ = self._canvas(texts)
-        return self._hint_for_icon(QSize(width, height)).width()
-
-    def _check_colors(self) -> None:
-        """Render again if a text color changed since the last rendering."""
-        self._color_check_pending = False
-        self._render_items()
+        return self._hint_for_slot(width, height).width()
 
     # ---------- QWidget overrides ----------
     def changeEvent(self, event) -> None:
-        """Follow the palette (light or dark mode) and the screen's pixel ratio.
+        """Follow the palette (light or dark mode), the font and the style.
 
-        A palette change renders the items again only when a text color really
-        changed, and from the event loop, as ``MathLabel`` does.
+        The colors are chosen when painting, so a palette change only paints
+        again; nothing is rendered.
         """
         super().changeEvent(event)
-        if event.type() == QEvent.PaletteChange and self._items and not self._color_check_pending:
-            self._color_check_pending = True
-            QTimer.singleShot(0, self, self._check_colors)
+        if event.type() in (QEvent.PaletteChange, QEvent.EnabledChange):
+            self.update()
         elif event.type() in (QEvent.FontChange, QEvent.StyleChange):
             self.updateGeometry()
+            self.update()
 
-    def event(self, event) -> bool:
-        """Render sharp pictures again when the widget moves to a screen with another pixel ratio."""
-        if event.type() == _DPR_CHANGE and self._items:
-            self._render_items()
-        return super().event(event)
-
-    def showEvent(self, event) -> None:
-        """Check colors and pixel ratio once the widget is on a screen."""
-        self._render_items()
-        super().showEvent(event)
+    def paintEvent(self, event) -> None:
+        """Let the style draw the box with no label, then paint the current item in its edit field."""
+        painter = QStylePainter(self)
+        try:
+            painter.setPen(self.palette().color(QPalette.Text))
+            opt = self._style_option()
+            painter.drawComplexControl(QStyle.CC_ComboBox, opt)
+            painter.drawControl(QStyle.CE_ComboBoxLabel, opt)
+            field = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxEditField, self)
+            self._paint_item(painter, self.currentIndex(), field, "normal" if self.isEnabled() else "disabled")
+        finally:
+            painter.end()   # at once, not when Python frees the painter
 
     def sizeHint(self) -> QSize:
         """Return the smallest size that shows the widest and tallest item in full.
@@ -323,7 +384,8 @@ class MathComboBox(QComboBox):
         The height is that of an ordinary combo box in the same font, unless
         an item is too tall for it.
         """
-        hint = self._hint_for_icon(self.iconSize() if self._items else QSize(0, 0))
+        width, height, _ = self._layout()
+        hint = self._hint_for_slot(width, height)
         return QSize(max(hint.width(), self.minimumWidth()), hint.height())
 
     def minimumSizeHint(self) -> QSize:
