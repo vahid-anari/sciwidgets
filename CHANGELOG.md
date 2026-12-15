@@ -5,6 +5,29 @@ From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version'
 
 ## 0.17.0 — unreleased
 
+- Line edits whose unit and name are chosen from combo boxes. `ParameterLineEdit(unit_choices=...)`
+  shows the unit as a combo box; `label_choices=...` makes the name a combo box too, for a field
+  that holds one of several quantities (λ or ν, τ₀ or A), each with its own units and a conversion
+  (`to_base` / `from_base`, or `"reciprocal": k` in JSON). The value (`get_value`, `set_value`,
+  `valueChanged`, `init_val`) is the number as entered, in the chosen unit and for the chosen name
+  (6.7 with `get_unit()` "GHz" and `get_label_choice()` "frequency"), so an app stores what the user
+  typed and reopens exactly that. `get_base_value()` / `set_base_value()` give the base quantity in
+  the base unit when the app computes; the limits are those of the base value, also through a
+  decreasing conversion. Picking another unit or name keeps the quantity and converts the number
+  (full precision, float noise rounded away), and picking the old one again restores exactly the
+  number that was there. A pick emits `labelChoiceChanged`, `unitChanged`, then `valueChanged`
+  (always, last). Also `set_unit`, `set_label_choice`, `set_unit_choices`, `unit_keys`,
+  `label_choice_keys`. Without the new arguments a line edit is as before.
+- Panels: a `line-edit` description takes the new keys, and `"label_path"` / `"unit_path"` make the
+  two choices values of the page, so number, unit and name are saved together and restored exactly,
+  in any order. `get_base_value(path)` on pages and tabs gives the converted value. A name combo box
+  takes part in the name column: the "=" follows it and the fields line up.
+- Units with an upright micro sign: write the character, `"\\mathrm{µm}"`; it is upright with LaTeX
+  and with mathtext (`\mu` is italic).
+- `MathComboBox` (`sciwidgets.labels`): a combo box with math items, rendered like `MathLabel`
+  (LaTeX or mathtext) as pictures in the box and its list; keys per item, sharp on HiDPI, light and
+  dark mode, greyed when disabled. Math rendering is now cached (`render_math_svg`): a label or item
+  with the same text, size and color is rendered once per run.
 - Disabled math labels are greyed: a `MathLabel` disabled by itself or through a parent (a
   disabled group, tab or field) now takes the palette's disabled text color, as Qt's own
   labels do, so the names ("λ =") and units ("(m)") of disabled fields grey with them. Before,

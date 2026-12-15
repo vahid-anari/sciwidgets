@@ -193,6 +193,17 @@ class ParameterTabs(QTabWidget):
         for page in self._pages.values():
             page.set_value(values)
 
+    def get_base_value(self, path: str) -> Any:
+        """Return the value at a path as the base quantity in the base unit (see ``ParameterPage``).
+
+        Raises:
+            KeyError: If no widget has this path.
+        """
+        page = self._page_of_path.get(path)
+        if page is None:
+            raise KeyError(f"no widget with path {path!r}")
+        return page.get_base_value(path)
+
     def get_config(self) -> Dict[str, Dict[str, Any]]:
         """Return all configurations as ``{path: config}``."""
         out: Dict[str, Dict[str, Any]] = {}

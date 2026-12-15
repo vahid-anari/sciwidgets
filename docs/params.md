@@ -42,6 +42,120 @@ n = ParameterLineEdit(label="N", init_val=10, value_is_int=True)
 | `min_limit_inclusive`, `max_limit_inclusive` | `True` | Whether the bound itself is allowed |
 | `max_length` | `None` | Maximum number of characters |
 | `width_chars` | `None` | Fixed field width, in digits; by default the field is never narrower than the longest text its format produces (e.g. `-8.88889e+300`) |
+| `unit_choices` | `None` | Units the user chooses from, as a combo box after the field ([below](#choosing-the-unit-and-the-name)) |
+| `label_choices` | `None` | Names the user chooses from, as a combo box in place of `label` |
+| `init_unit`, `init_label_choice` | `None` | Keys of the unit and the name chosen at first (default: the first ones) |
+
+### Choosing the unit and the name
+
+With `unit_choices` the unit is a combo box, and the number is in the unit
+the user picks: 10 mm becomes 1 cm. With `label_choices` the name is a combo
+box too, and the user picks which quantity the field holds: wavelength or
+frequency, lifetime or Einstein A.
+
+```python
+C = 299792458.0
+LENGTHS = [(r"\mathrm{m}", 1.0, "m"), (r"\mathrm{mm}", 1e-3, "mm"), ("\\mathrm{µm}", 1e-6, "um")]
+FREQUENCIES = [(r"\mathrm{Hz}", 1.0, "Hz"), (r"\mathrm{GHz}", 1e9, "GHz")]
+
+waist = ParameterLineEdit(label="w_0", init_val=540, unit_choices=LENGTHS, init_unit="um")
+
+line = ParameterLineEdit(
+    init_val=44.9, init_unit="mm",                                  # 44.9 mm
+    min_limit=0.0, min_limit_inclusive=False,                       # wavelength > 0 m
+    label_choices=[
+        {"key": "wavelength", "label": r"\lambda", "unit_choices": LENGTHS},
+        {"key": "frequency", "label": r"\nu", "unit_choices": FREQUENCIES, "reciprocal": C},
+    ],
+)
+line.get_value(), line.get_unit(), line.get_label_choice()    # 44.9, "mm", "wavelength"
+line.get_base_value()                                         # 0.0449 (the wavelength in m)
+```
+
+**The value is the number as entered**, in the chosen unit and for the chosen
+name: `init_val`, `get_value()`, `set_value()` and `valueChanged` are that
+number. An app stores the three together (44.9, `"mm"`, `"wavelength"`), its
+files read as the user typed them, and a stored number comes back exactly:
+44.9, not 44.900000000000006.
+
+**The base value is asked for when the app computes**: `get_base_value()`
+converts the number to the base quantity in the base unit (the number times
+its unit, through the name's conversion); `set_base_value(x)` sets the value
+that way, shown in the chosen unit. The base unit is the one with scale 1 of
+the name without a conversion; here the wavelength in m.
+
+When the user picks another unit or name, the quantity stays the same and the
+number is converted, in full precision (only float noise is rounded away, at
+15 digits: 44.9 mm is 4.49 cm, not 4.4900000000000002) and shown rounded to
+`val_fmt` as usual. **Picking the old unit or name again gives back exactly
+the number that was there**: 6.7 GHz, a look at the wavelength, and back is
+6.7 again. The widget keeps the number last typed or set and converts every
+other view from it, until a number is typed or set again. A typed number is
+rounded to `val_fmt` first, as everywhere; `set_value` keeps the number in
+full.
+
+A **unit** is `(latex, scale)` or `(latex, scale, key)` (or a mapping with
+`"label"`, `"scale"`, `"key"`): `scale` is the size of the unit in the base
+unit, so the base value is the number times it. The key is a string that
+names the unit in `get_unit()` / `set_unit()` and in saved settings; it
+defaults to the LaTeX text. A fixed `unit=` stays available (shown in
+parentheses; the combo box has none).
+
+Units are set upright with `\mathrm{...}`. For a micro sign write the
+character itself, `"\\mathrm{µm}"`: it is upright with LaTeX and with
+mathtext (`\mu` is the italic Greek letter in both, also inside `\mathrm`
+with LaTeX). This holds for every math label, e.g. `unit="\\mathrm{µs}"`.
+
+A **name** is `(key, latex)` or a mapping with `"key"`, `"label"` and
+optionally:
+
+| Key | Meaning |
+|-----|---------|
+| `"unit_choices"` | The units of this quantity; without it the widget's `unit_choices` |
+| `"unit"` | A fixed unit for this quantity; without it the widget's `unit` |
+| `"to_base"`, `"from_base"` | Functions converting a value of this quantity (in its own base unit) to the base quantity and back; they must be monotonic over the allowed range |
+| `"reciprocal"` | A number `k`, short for the pair `k / value` (ν = c/λ: `c`; A = 1/τ: `1`), which can be written in JSON |
+
+Without a conversion the choice is just another name for the same number.
+When another name is chosen, the unit becomes the one last used for that
+name (its first unit before any was picked); names that share the widget's
+`unit_choices` share the chosen unit.
+
+**Limits** (`min_limit`, `max_limit`) are those of the base value, whatever
+is shown. A number is allowed when its base value is: with `min_limit=0`
+excluded and `max_limit=0.3` (m), the field accepts 0 < x ≤ 300 in mm, and
+ν ≥ c/0.3 in Hz (a decreasing conversion turns the limits around; ν = 0 has
+no wavelength and is refused). A number within rounding of a limit counts as
+the limit. `set_value` and `set_base_value` outside the limits raise
+`ValueError`. A value with no finite image (λ = 0 shown as ν) reads `inf` or
+`nan`; such a field can be left as it is.
+
+| Method or signal | Meaning |
+|------------------|---------|
+| `get_value()`, `set_value(x)` | The number in the chosen unit, for the chosen name |
+| `get_base_value()`, `set_base_value(x)` | The same value as the base quantity in the base unit (without choices: the value) |
+| `get_unit()`, `set_unit(key)` | The chosen unit (`None` when the unit is not a choice) |
+| `get_label_choice()`, `set_label_choice(key)` | The chosen name (`None` when the name is not a choice) |
+| `unit_keys()`, `label_choice_keys()` | The keys to choose from |
+| `set_unit_choices(units, current=None, label_choice=None)` | Replace the units (of the widget, or of one name); the chosen key is kept if still there |
+| `unitChanged(key)`, `labelChoiceChanged(key)` | The user picked another unit or name |
+
+The setters are silent, as all setters. `set_unit` and `set_label_choice`
+convert the number as a pick by the user does, so to set a number with its
+unit and name, set the name, then the unit, then the value (a
+[page](panel.md#name-and-unit-choices) does this for you).
+
+A pick by the user emits `labelChoiceChanged` (for a name), then
+`unitChanged` (if the unit changed), then `valueChanged` with the converted
+number: always, and last, also when the number is the same (0 stays 0). The
+widget is in its new state before the first signal, so `get_value()`,
+`get_unit()` and `get_label_choice()` agree inside every handler; an app
+that reacts once per change listens to `valueChanged`.
+
+Integer line edits (`value_is_int`) take no choices. `set_label` changes a
+fixed name only. Tab goes from the name to the field to the unit. In a
+panel, a name combo box takes part in the name column: the "=" stays right
+after it and the fields of all rows line up.
 
 ## NumericLineEdit
 

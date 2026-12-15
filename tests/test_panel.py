@@ -120,3 +120,143 @@ def test_set_widget_label_realigns_the_column():
     assert edit._effective_name_width() == combo.get_name_width()     # column re-aligned
     page.set_widget_label("a", "\\alpha")
     assert page.get_value() == {"a": 1.0, "n": "Gaussian"}
+
+
+# ----- line edits with name and unit choices -----
+_C = 299792458.0
+_LENGTHS = [["\\mathrm{m}", 1.0, "m"], ["\\mathrm{mm}", 1e-3, "mm"], ["\\mathrm{µm}", 1e-6, "um"]]
+_FREQS = [["\\mathrm{Hz}", 1.0, "Hz"], ["\\mathrm{GHz}", 1e9, "GHz"]]
+CHOICES = {"column": [
+    {"type": "line-edit", "path": "length", "label": "L", "init_val": 2.0, "unit": "\\mathrm{m}"},
+    {"type": "line-edit", "path": "waist", "unit_path": "waist.unit", "label": "w_0", "init_val": 500.0,
+     "unit_choices": _LENGTHS, "init_unit": "um"},
+    {"type": "line-edit", "path": "line", "label_path": "line.shown", "unit_path": "line.unit",
+     "init_val": 44.9, "init_unit": "mm", "min_limit": 0, "min_limit_inclusive": False, "max_limit": 1.0,
+     "label_choices": [
+         {"key": "wavelength", "label": "\\lambda", "unit_choices": _LENGTHS},
+         {"key": "frequency", "label": "\\nu", "unit_choices": _FREQS, "reciprocal": _C}]},
+    {"type": "line-edit", "path": "t1", "label": "T_1", "init_val": 1.0},
+]}
+
+
+def test_spec_with_choices_is_plain_json():
+    import json
+    w = widget_from_spec(json.loads(json.dumps(CHOICES["column"][2])))     # label_path / unit_path are the panel's
+    assert w.label_choice_keys() == ["wavelength", "frequency"] and w.unit_keys() == ["m", "mm", "um"]
+    assert w.get_value() == 44.9 and w.get_unit() == "mm"
+    w.set_label_choice("frequency")
+    assert w.get_value() == pytest.approx(_C / 0.0449, rel=1e-12) and w.get_base_value() == 44.9 * 1e-3
+
+
+def test_choice_paths_are_values_of_the_page(spy):
+    page = ParameterPage(CHOICES)
+    assert page.paths() == ["length", "waist", "waist.unit", "line", "line.shown", "line.unit", "t1"]
+    assert page.get_value() == {"length": 2.0, "waist": 500.0, "waist.unit": "um", "line": 44.9,
+                                "line.shown": "wavelength", "line.unit": "mm", "t1": 1.0}
+    # the base value, for computing: converted for a line edit with choices, the value otherwise
+    assert page.get_base_value("line") == 44.9 * 1e-3 and page.get_base_value("waist") == 500.0 * 1e-6
+    assert page.get_base_value("length") == 2.0
+    for path in ("line.unit", "nothing"):
+        with pytest.raises(KeyError):
+            page.get_base_value(path)
+    line = page.get_widget("line")
+    assert page.get_widget("line.unit") is line and "line.unit" not in dict(page.items())
+
+    s = spy(page.valueChanged)
+    # any order: the unit of ν before the name ν, the value first; exactly the given number in the end
+    page.set_value({"line.unit": "GHz", "line": 6.7, "line.shown": "frequency", "waist.unit": "mm"})
+    assert len(s) == 0
+    assert line.get_label_choice() == "frequency" and line.get_unit() == "GHz"
+    assert line.get_value() == 6.7 and line._line_edit.text() == "6.7"
+    assert page.get_base_value("line") == _C / (6.7 * 1e9)
+    values = page.get_value()
+    assert values["line"] == 6.7 and values["line.shown"] == "frequency" and values["line.unit"] == "GHz"
+    assert values["waist"] == 0.5 and page.get_widget("waist")._line_edit.text() == "0.5"      # converted
+    # no stale way back: the old 44.9 mm is forgotten, λ is now what 6.7 GHz is
+    page.set_value({"line.shown": "wavelength"})
+    assert page.get_value()["line"] == float("{:.15g}".format(_C / 6.7e9 / 1e-3))
+    page.set_value({"line.shown": "frequency"})
+    assert page.get_value() == values
+
+    with pytest.raises(ValueError):
+        page.set_value({"line.unit": "mm"})                # not a unit of the chosen name
+    with pytest.raises(ValueError):
+        page.set_value({"line": 0.1})                      # 0.1 GHz is λ = 3 m, above the limit of 1 m
+
+    # user picks are reported under the choice paths, the converted number last under the widget's path
+    combo = line._name_combo
+    combo.setCurrentIndex(0)
+    combo.activated.emit(0)
+    mm = float("{:.15g}".format(_C / 6.7e9 / 1e-3))
+    assert s.calls == [("line.shown", "wavelength"), ("line.unit", "mm"), ("line", mm)]
+    assert page.get_value()["line"] == mm and page.get_base_value("line") == _C / (6.7 * 1e9)
+
+
+@pytest.mark.parametrize("state", [
+    {"line": 6.7, "line.unit": "GHz", "line.shown": "frequency", "waist": 44.9, "waist.unit": "mm"},
+    {"line": 44.9, "line.unit": "mm", "line.shown": "wavelength", "waist": 0.1, "waist.unit": "um"},
+    {"line": 6668.519e6, "line.unit": "Hz", "line.shown": "frequency", "waist": 1 / 3, "waist.unit": "m"},
+])
+def test_saved_values_reopen_exactly(state):
+    """What get_value gives, written to a file and read into a fresh page, is the same again."""
+    import itertools
+    import json
+    page = ParameterPage(CHOICES)
+    page.set_value(state)
+    saved = json.loads(json.dumps(page.get_value()))
+    assert {k: saved[k] for k in state} == state           # the numbers as given, not converted ones
+    for order in itertools.islice(itertools.permutations(saved), 0, 5040, 97):
+        fresh = ParameterPage(CHOICES)
+        fresh.set_value({k: saved[k] for k in order})
+        assert fresh.get_value() == saved
+        assert fresh.get_base_value("line") == page.get_base_value("line")
+
+
+def test_choice_paths_in_tabs(spy):
+    tabs = ParameterTabs({"tabs": [{"id": "a", "title": "A", "layout": CHOICES}]})
+    s = spy(tabs.valueChanged)
+    tabs.set_value({"waist.unit": "m"})
+    assert tabs.get_value()["waist.unit"] == "m" and tabs.get_value()["waist"] == 0.0005 and len(s) == 0
+    assert tabs.get_base_value("waist") == 500.0 * 1e-6 and tabs.get_base_value("t1") == 1.0
+    with pytest.raises(KeyError):
+        tabs.get_base_value("nothing")
+    unit = tabs.get_widget("waist")._unit_combo
+    unit.setCurrentIndex(1)
+    unit.activated.emit(1)
+    assert s.calls == [("waist.unit", "mm"), ("waist", 0.5)]
+    with pytest.raises(ValueError, match="already used"):
+        ParameterTabs({"tabs": [
+            {"id": "a", "title": "A", "layout": CHOICES},
+            {"id": "b", "title": "B", "layout": {"column": [
+                {"type": "line-edit", "path": "line.unit", "label": "x", "init_val": 1.0}]}}]})
+
+
+def test_choice_path_errors():
+    with pytest.raises(ValueError, match="used twice"):
+        ParameterPage({"column": [{"type": "line-edit", "path": "a", "unit_path": "a", "label": "a",
+                                   "init_val": 1.0, "unit_choices": _LENGTHS}]})
+    with pytest.raises(ValueError, match="unit_path"):
+        ParameterPage({"column": [{"type": "toggle", "path": "a", "unit_path": "a.unit", "text": "A"}]})
+
+
+def test_rows_with_choices_line_up(qapp):
+    """Fields share their left edge; "=" follows the name; units start right after the fields."""
+    page = ParameterPage(CHOICES)
+    page.show()
+    qapp.processEvents()
+    rows = [w for _, w in page.items()]
+    lefts = {w._line_edit.mapTo(page, w._line_edit.rect().topLeft()).x() for w in rows}
+    rights = {w._line_edit.mapTo(page, w._line_edit.rect().topRight()).x() for w in rows}
+    assert len(lefts) == 1 and len(rights) == 1
+    line = page.get_widget("line")
+    assert line._name_combo.geometry().right() + 1 == line._eq_label.geometry().left()
+    assert line._eq_label.geometry().right() + 1 == line._line_edit.geometry().left()
+    starts = [page.get_widget("length")._unit_label.geometry().left(),
+              page.get_widget("waist")._unit_combo.geometry().left(), line._unit_combo.geometry().left()]
+    assert max(starts) - min(starts) <= 6                  # a unit label has its own padding
+    page.set_value({"line.shown": "frequency"})
+    qapp.processEvents()
+    assert {w._line_edit.mapTo(page, w._line_edit.rect().topLeft()).x() for w in rows} == lefts
+    page.set_widget_enabled("line", False)
+    assert not line._name_combo.isEnabled() and not line._unit_combo.isEnabled()
+    page.close()

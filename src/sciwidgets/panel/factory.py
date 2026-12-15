@@ -36,7 +36,7 @@ from sciwidgets.params import (
 
 __all__ = ["RESERVED_KEYS", "accepted_args", "register_type", "widget_from_spec", "widget_types"]
 
-RESERVED_KEYS = frozenset({"type", "path", "stretch"})
+RESERVED_KEYS = frozenset({"type", "path", "stretch", "label_path", "unit_path"})
 """Keys used by the panel itself; they are never passed to a constructor."""
 
 _TYPES: Dict[str, Type[ParameterWidgetBase]] = {
@@ -130,8 +130,9 @@ def accepted_args(type_name: str) -> Optional[FrozenSet[str]]:
 def widget_from_spec(spec: Mapping[str, Any], parent: Optional[QWidget] = None) -> ParameterWidgetBase:
     """Create a widget from its description.
 
-    ``"type"`` selects the class; ``"path"`` and ``"stretch"`` are ignored
-    (they belong to the panel); all other keys become constructor arguments.
+    ``"type"`` selects the class; ``"path"``, ``"stretch"``, ``"label_path"``
+    and ``"unit_path"`` are ignored (they belong to the panel); all other keys
+    become constructor arguments.
     ``"orientation"`` may be ``"h"`` or ``"v"`` and ``"features"`` a name or a
     list of names (see ``SliderFeature``). The description is not modified.
 

@@ -27,6 +27,10 @@ MathLabel("Population")                       # renders as italic P·o·p·u…
 
 Use raw strings (`r"..."`) so backslashes reach LaTeX unchanged.
 
+For the micro sign of a unit write the character itself: `"\\mathrm{µm}"` is
+upright with LaTeX and with mathtext. `\mu` is the italic Greek letter (with
+LaTeX also inside `\mathrm`), right for a variable, wrong for a unit.
+
 Write a large fraction as `\displaystyle\frac{a}{b}`: with LaTeX it is set in display style;
 without LaTeX (mathtext) the label renders it as `\dfrac{a}{b}`, and drops any other
 `\displaystyle`, so one text works in both.
@@ -59,6 +63,35 @@ at its natural size.
 
 When the label is disabled, the text is drawn with the palette's disabled
 transparency, like other Qt widgets.
+
+## MathComboBox
+
+A combo box whose items are math text, for choices such as units or symbols.
+Qt draws plain text only in combo boxes, so each item is rendered like a
+`MathLabel` and shown as a picture, in the closed box and in its list:
+
+```python
+from sciwidgets.labels import MathComboBox
+
+units = MathComboBox([(r"\mathrm{m}", "m"), ("\\mathrm{µm}", "um"), (r"\mathrm{s}^{-1}", "1/s")])
+units.set_current_key("um")
+units.currentKeyChanged.connect(lambda key: print(key))     # the user picked another item
+```
+
+An item is LaTeX text (no `$`) or a `(text, key)` pair; the key is the item's
+user data and defaults to the text. `current_key()` and `set_current_key(key)`
+read and set the selection, `set_items(items, current=None)` replaces the
+items (the current key is kept if it is still there), `items()` and `keys()`
+list them. The setters are silent; `currentKeyChanged` is for the user's
+picks. Arguments: `items`, `font_size` (18, as the names of the parameter
+widgets, so "[λ ▾] =" looks like "λ ="), `use_tex`, `parent`.
+
+The box is as narrow as its widest item allows and as tall as an ordinary
+combo box (taller only for an item that would not fit, such as a fraction);
+items share a baseline. Pictures are sharp on HiDPI screens, follow light and
+dark mode, grey when the box is disabled, and are cached: the same text,
+color and size is rendered once, also across boxes. `ParameterLineEdit` uses
+it for [names and units to choose from](params.md#choosing-the-unit-and-the-name).
 
 ## LaTeX or mathtext
 

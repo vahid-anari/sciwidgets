@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pytest
+from PySide6.QtGui import QPalette
 
 from sciwidgets.params import (
     ArraySlider, FloatRangeSlider, FloatSlider, IntSlider, MultiVariableSlider,
@@ -229,3 +230,444 @@ def test_toggle_math_text(qapp, spy):
     w.set_text("Ignore diffraction")
     assert w._check.text() == "Ignore diffraction" and w._math.isHidden()
     assert ParameterToggle(text="a")._math.isHidden()
+
+
+# ----- line edit with name and unit choices -----
+C = 299792458.0
+LENGTHS = [(r"\mathrm{m}", 1.0, "m"), (r"\mathrm{cm}", 1e-2, "cm"), (r"\mathrm{mm}", 1e-3, "mm"),
+           ("\\mathrm{µm}", 1e-6, "um")]
+FREQS = [(r"\mathrm{Hz}", 1.0, "Hz"), (r"\mathrm{GHz}", 1e9, "GHz")]
+
+
+def _line(**kwargs):
+    """λ or ν; the base quantity is the wavelength in m. Starts as 0.01 m."""
+    return ParameterLineEdit(
+        label_choices=[
+            {"key": "wavelength", "label": r"\lambda", "unit_choices": LENGTHS},
+            {"key": "frequency", "label": r"\nu", "unit_choices": FREQS, "reciprocal": C},
+        ], **{"init_val": 0.01, **kwargs})
+
+
+def _type(w, text):
+    """Type a number into the field and commit it, as Enter does."""
+    w._line_edit.setText(text)
+    w._line_edit.editingFinished.emit()
+
+
+def _pick(combo, key):
+    """Choose a combo-box item the way the user does."""
+    index = combo.keys().index(key)
+    combo.setCurrentIndex(index)
+    combo.activated.emit(index)
+
+
+def test_math_combo_box_keys_and_signal(qapp, spy):
+    from sciwidgets.labels import MathComboBox
+    box = MathComboBox([r"\lambda", (r"\nu", "frequency")])
+    s = spy(box.currentKeyChanged)
+    assert box.keys() == [r"\lambda", "frequency"] and box.current_key() == r"\lambda"
+    assert all(box.itemText(i) == "" and not box.itemIcon(i).isNull() for i in range(box.count()))
+    box.set_current_key("frequency")                       # silent
+    assert box.current_key() == "frequency" and len(s) == 0
+    _pick(box, r"\lambda")
+    _pick(box, r"\lambda")                                 # the same item again: no signal
+    assert s.calls == [(r"\lambda",)]
+    box.set_items([("a", 1), ("b", 2)], current=2)         # old key gone: `current`
+    assert box.current_key() == 2 and len(s) == 1
+    box.set_items([("b", 2), ("c", 3)])                    # old key kept
+    assert box.current_key() == 2
+    with pytest.raises(ValueError):
+        box.set_current_key(9)
+    with pytest.raises(ValueError):
+        box.set_items([("a", 1), ("b", 1)])
+
+
+def test_math_combo_box_size_icons_and_cache(qapp):
+    from PySide6.QtGui import QIcon
+    from PySide6.QtWidgets import QComboBox
+    from sciwidgets.labels import MathComboBox, math_combo_box as mcb
+    from sciwidgets.labels.math_label import render_math_svg
+    plain = QComboBox()
+    plain.addItem("mm")
+    box = MathComboBox([r"\mathrm{m}", r"\mu\mathrm{m}", r"\tau_0"])
+    assert box.sizeHint().height() == plain.sizeHint().height()        # as tall as an ordinary combo box
+    icon = box.iconSize()
+    tall = MathComboBox([r"\mu\mathrm{m}", r"\displaystyle\frac{a}{b}"])    # taller only where an item needs it
+    assert tall.sizeHint().height() >= tall.iconSize().height() + 4 > plain.sizeHint().height()
+    assert box.sizeHint().width() <= icon.width() + 40                 # no room for text it does not have
+    wide = MathComboBox([r"\mathrm{a\ much\ longer\ unit}"])
+    assert wide.iconSize().width() > icon.width() and wide.sizeHint().width() > box.sizeHint().width()
+    assert box.width_for_items([r"\mathrm{a\ much\ longer\ unit}"]) == wide.sizeHint().width()
+
+    # one pixmap per state, at the device pixel ratio, and the three differ in color only
+    dpr = box.devicePixelRatioF()
+    pixmaps = [box.itemIcon(1).pixmap(icon, dpr, mode) for mode in (QIcon.Normal, QIcon.Disabled, QIcon.Selected)]
+    assert all(p.devicePixelRatio() == dpr and p.deviceIndependentSize().toSize() == icon for p in pixmaps)
+    normal, disabled = pixmaps[0].toImage(), pixmaps[1].toImage()
+    assert normal != disabled
+    ink = max(((x, y) for x in range(normal.width()) for y in range(normal.height())),
+              key=lambda p: normal.pixelColor(*p).alpha())
+    grey = box.palette().color(QPalette.Disabled, QPalette.WindowText)
+    assert normal.pixelColor(*ink).alpha() > 200
+    assert abs(disabled.pixelColor(*ink).red() - grey.red()) <= 40     # MathLabel's disabled grey
+
+    # a second box with the same items renders nothing again
+    svgs, pix = render_math_svg.cache_info().misses, mcb._item_pixmap.cache_info().misses
+    again = MathComboBox([r"\mathrm{m}", r"\mu\mathrm{m}", r"\tau_0"])
+    assert render_math_svg.cache_info().misses == svgs and mcb._item_pixmap.cache_info().misses == pix
+    assert again.iconSize() == icon
+
+
+def test_math_combo_box_follows_the_palette(qapp):
+    from sciwidgets.labels import MathComboBox
+    from sciwidgets.style import set_color_scheme
+    box = MathComboBox([r"\lambda"])
+    box.show()
+    qapp.processEvents()
+    light = box._colors
+    try:
+        set_color_scheme(qapp, "dark")
+        qapp.processEvents()
+        qapp.processEvents()                               # the check runs from the event loop
+        assert box._colors != light and box._colors[0][:3] == (1.0, 1.0, 1.0)
+    finally:
+        set_color_scheme(qapp, "system")
+        qapp.processEvents()
+        qapp.processEvents()
+    assert box._colors == light
+    box.close()
+
+
+def test_line_edit_without_choices_is_unchanged():
+    w = ParameterLineEdit(label="t", init_val=1.0, unit=r"\mathrm{s}")
+    assert type(w._line_edit) is NumericLineEdit
+    assert w._name_combo is None and w._unit_combo is None and w._eq_label is None
+    assert w._gl.columnCount() == 4 and w._gl.itemAtPosition(0, 1).widget() is w._line_edit
+    assert w.get_unit() is None and w.get_label_choice() is None
+    assert w.unit_keys() == [] and w.label_choice_keys() == []
+    for call in (lambda: w.set_unit("s"), lambda: w.set_label_choice("t"),
+                 lambda: w.set_unit_choices([("s", 1.0)])):
+        with pytest.raises(TypeError):
+            call()
+    with pytest.raises(TypeError):
+        ParameterLineEdit(label="t", init_val=1.0, init_unit="s")
+
+
+def test_line_edit_value_is_the_number_in_the_chosen_unit(spy):
+    w = ParameterLineEdit(label="L", init_val=10.0, unit_choices=LENGTHS, init_unit="mm")
+    values, units = spy(w.valueChanged), spy(w.unitChanged)
+    assert w.get_value() == 10.0 and w.get_unit() == "mm" and w.get_base_value() == 10.0 * 1e-3
+    assert w._line_edit.text() == "10"
+    w.set_unit("cm")                                       # silent setter: the number converts
+    assert w._line_edit.text() == "1" and w.get_value() == 1.0 and w.get_base_value() == 0.01
+    assert len(values) == 0 and len(units) == 0
+    _pick(w._unit_combo, "um")                             # the user picks: unitChanged, then valueChanged
+    assert w._line_edit.text() == "10000" and w.get_value() == 10000.0 and w.get_base_value() == 0.01
+    assert units.calls == [("um",)] and values.calls == [(10000.0,)]
+    _type(w, "250")                                        # the value is the number as typed
+    assert w.get_value() == 250.0 and values.calls[-1] == (250.0,) and w.get_base_value() == 250 * 1e-6
+    w.set_value(44.9)                                      # a number in the current unit, silent
+    assert w.get_value() == 44.9 and w._line_edit.text() == "44.9" and len(values) == 2
+    w.set_base_value(2.0)                                  # the base unit, silent
+    assert w.get_base_value() == 2.0 and w.get_value() == 2e6 and w._line_edit.text() == "2e+06"
+    assert len(values) == 2
+    with pytest.raises(ValueError):
+        w.set_unit("parsec")
+    assert w.unit_keys() == ["m", "cm", "mm", "um"]
+    assert ParameterLineEdit(label="L", init_val=1.0, unit_choices=[(r"\mathrm{m}", 1.0)]).get_unit() == r"\mathrm{m}"
+    plain = ParameterLineEdit(label="t", init_val=1.5)     # without choices the base value is the value
+    plain.set_base_value(2.5)
+    assert plain.get_base_value() == plain.get_value() == 2.5
+
+
+def test_line_edit_converted_numbers_keep_precision_without_float_noise():
+    w = ParameterLineEdit(label="L", init_val=44.9, unit_choices=LENGTHS, init_unit="mm", val_fmt="{:.3g}")
+    assert 44.9 * 1e-3 / 1e-6 != 44900.0                   # the plain arithmetic has noise
+    w.set_unit("um")
+    assert w.get_value() == 44900.0
+    w.set_unit("cm")
+    assert w.get_value() == 4.49
+    w.set_value(1.23456789)                                # kept in full, shown rounded to the format
+    assert w.get_value() == 1.23456789 and w._line_edit.text() == "1.23"
+    w.set_unit("um")
+    assert w.get_value() == 12345.6789 and w._line_edit.text() == "1.23e+04"
+
+
+@pytest.mark.parametrize("number", [6.7, 44.9, 0.1, 1 / 3, 123456.789, 2.2e-7, 6.668519])
+def test_line_edit_way_back_is_exact(spy, number):
+    """Unit and name away and back, by setters or picks, give the same number again."""
+    awkward = [("a", 1.0, "one"), ("b", 0.3, "three-tenths"), ("c", 1 / 7, "seventh"), ("d", 86400.0 * 365.25, "yr")]
+    w = ParameterLineEdit(init_unit="seventh", init_val=number, label_choices=[
+        {"key": "x", "label": "x", "unit_choices": awkward},
+        {"key": "y", "label": "y", "unit_choices": awkward, "reciprocal": C},
+        {"key": "z", "label": "z", "unit_choices": [("e", 0.7, "e")],
+         "to_base": lambda v: v ** 3, "from_base": lambda v: v ** (1 / 3)}])
+    base = w.get_base_value()
+    for unit in ("three-tenths", "yr", "one", "seventh"):
+        w.set_unit(unit)
+    assert w.get_value() == number
+    _pick(w._name_combo, "y")
+    _pick(w._unit_combo, "three-tenths")
+    _pick(w._name_combo, "z")
+    _pick(w._name_combo, "y")
+    _pick(w._unit_combo, "yr")
+    _pick(w._name_combo, "x")                              # x was last shown in "seventh"
+    assert w.get_unit() == "seventh" and w.get_value() == number and w.get_base_value() == base
+    assert w._line_edit.text() == "{:0.6g}".format(number)
+    # the same from the other side: a number typed for ν comes back after a look at λ
+    w.set_label_choice("y")
+    w.set_unit("three-tenths")
+    _type(w, repr(number))
+    typed = w.get_value()                                  # rounded to the format, as typed numbers are
+    w.set_label_choice("x")
+    w.set_unit("yr")
+    w.set_label_choice("y")
+    assert w.get_unit() == "three-tenths" and w.get_value() == typed
+
+
+def test_line_edit_untouched_field_keeps_the_value(spy):
+    value = 0.012345678901234567                           # more digits than the field shows
+    w = _line(init_val=value)
+    s = spy(w.valueChanged)
+    w._line_edit.editingFinished.emit()                    # leaving the field untouched changes nothing
+    _type(w, w._line_edit.text())                          # nor does typing what is shown
+    assert w.get_value() == value and len(s) == 0
+    _type(w, "0.02")
+    assert w.get_value() == 0.02 and s.calls == [(0.02,)]
+
+
+def test_line_edit_label_choice_converts_and_remembers_units(spy):
+    w = _line(init_val=10.0, init_unit="mm")
+    events = []
+    w.valueChanged.connect(lambda v: events.append(("value", v, w.get_unit(), w.get_label_choice())))
+    w.labelChoiceChanged.connect(lambda k: events.append(("name", k, w.get_value())))
+    w.unitChanged.connect(lambda k: events.append(("unit", k, w.get_value())))
+    assert w.get_label_choice() == "wavelength" and w.label_choice_keys() == ["wavelength", "frequency"]
+    _pick(w._name_combo, "frequency")                      # first time: the first unit of ν
+    hz = float("{:.15g}".format(C / 0.01))
+    assert w.get_unit() == "Hz" and w.get_value() == hz and w.get_base_value() == 10.0 * 1e-3
+    # name, then unit, then the value last; the widget is in its new state inside every handler
+    assert events == [("name", "frequency", hz), ("unit", "Hz", hz), ("value", hz, "Hz", "frequency")]
+    assert w._unit_combo.keys() == ["Hz", "GHz"]
+    _pick(w._unit_combo, "GHz")
+    assert events[-2:] == [("unit", "GHz", hz / 1e9), ("value", hz / 1e9, "GHz", "frequency")]
+    _type(w, "30")                                         # 30 GHz
+    assert w.get_value() == 30.0 and w.get_base_value() == C / 30e9
+    assert events[-1] == ("value", 30.0, "GHz", "frequency")
+    _pick(w._name_combo, "wavelength")                     # back: the unit last used for λ
+    assert w.get_unit() == "mm" and w.get_value() == float("{:.15g}".format(C / 30e9 / 1e-3))
+    count = len(events)
+    w.set_label_choice("frequency")                        # silent; GHz was last used for ν
+    assert w.get_unit() == "GHz" and w.get_value() == 30.0 and w._line_edit.text() == "30"
+    assert len(events) == count
+    with pytest.raises(ValueError):
+        w.set_unit("mm")                                   # not a unit of ν
+    with pytest.raises(ValueError):
+        w.set_label_choice("energy")
+    with pytest.raises(TypeError):
+        w.set_label("x")                                   # the name is chosen, not set
+
+
+def test_line_edit_choice_of_a_zero_still_reports_the_value(spy):
+    """valueChanged closes every choice by the user, also when the number stays the same."""
+    w = ParameterLineEdit(label="L", init_val=0.0, unit_choices=LENGTHS)
+    s = spy(w.valueChanged)
+    _pick(w._unit_combo, "mm")
+    assert s.calls == [(0.0,)]
+
+
+def test_line_edit_plain_name_choices_and_functions(spy):
+    """Without a conversion a choice is another name for the same number; functions convert."""
+    w = ParameterLineEdit(init_val=4.0, unit=r"\mathrm{s}", label_choices=[
+        ("tau", r"\tau_0"), ("t1", "T_1"),
+        {"key": "rate", "label": "A", "unit": r"\mathrm{s}^{-1}",
+         "to_base": lambda a: 1.0 / a, "from_base": lambda t: 1.0 / t}])
+    assert w.get_unit() is None and not w._unit_combo.isVisibleTo(w)
+    w.set_label_choice("t1")
+    assert w.get_value() == 4.0 and w._unit_label._text == r"$(\mathrm{s})$"
+    w.set_label_choice("rate")
+    assert w.get_value() == 0.25 and w._unit_label._text == r"$(\mathrm{s}^{-1})$"
+    s = spy(w.valueChanged)
+    _type(w, "0.5")
+    assert w.get_value() == 0.5 and w.get_base_value() == 2.0 and s.calls == [(0.5,)]
+    _type(w, "0")                                          # 1/0: no value, the text is not committed
+    assert w.get_value() == 0.5 and len(s) == 1
+    with pytest.raises(ValueError):
+        w.set_value(0.0)
+
+
+def test_line_edit_limits_stay_in_the_base_unit(spy):
+    w = ParameterLineEdit(label="d", init_val=2.0, min_limit=0.0, min_limit_inclusive=False, max_limit=0.3,
+                          unit_choices=[("a", 0.1, "tenth"), ("b", 1.0, "one")])
+    s = spy(w.valueChanged)
+    _type(w, "3")                                          # 3 x 0.1 = 0.30000000000000004: still the limit
+    assert w.get_value() == 3.0 and w.get_base_value() == 0.3 and s.calls == [(3.0,)]
+    for text in ("3.001", "0", "-1"):                      # above the maximum; the excluded minimum; below
+        _type(w, text)
+        assert w.get_value() == 3.0 and len(s) == 1
+    assert w._line_edit._message_limits == (0.0, pytest.approx(3.0), False, True)
+    w.set_unit("one")
+    assert w._line_edit._message_limits == (0.0, 0.3, False, True) and w.get_value() == 0.3
+    _type(w, "0.25")
+    assert w.get_value() == 0.25
+    for bad in (0.0, 0.31, -1.0, math.inf):                # set_value: a number in the unit, limits in base
+        with pytest.raises(ValueError):
+            w.set_value(bad)
+        with pytest.raises(ValueError):
+            w.set_base_value(bad)
+    w.set_unit("tenth")
+    w.set_value(3.0)                                       # 0.3 in base
+    with pytest.raises(ValueError):
+        w.set_value(3.5)
+    assert w.get_value() == 3.0
+    with pytest.raises(ValueError):
+        ParameterLineEdit(label="d", init_val=5.0, max_limit=0.3, unit_choices=[("a", 0.1)])
+
+
+def test_line_edit_limits_through_a_decreasing_conversion(spy):
+    """λ in (0, 0.3] m is ν in [c/0.3, ∞): the limits swap sides and keep their inclusiveness."""
+    w = _line(min_limit=0.0, min_limit_inclusive=False, max_limit=0.3)
+    w.set_label_choice("frequency")
+    w.set_unit("GHz")
+    lo, hi, lo_inc, hi_inc = w._line_edit._message_limits
+    assert lo == pytest.approx(C / 0.3 / 1e9) and hi is None and lo_inc
+    s = spy(w.valueChanged)
+    before = w.get_value()
+    _type(w, "0.5")                                        # below c/0.3 = 0.999 GHz: λ would be 0.6 m
+    _type(w, "0")                                          # λ would be infinite
+    _type(w, "-2")
+    assert len(s) == 0 and w.get_value() == before and w.get_base_value() == 0.01
+    _type(w, "1")
+    assert w.get_value() == 1.0 and w.get_base_value() == C / 1e9
+    with pytest.raises(ValueError):
+        w.set_value(0.5)
+    assert w._line_edit._min_limit == 0.0                  # the field keeps no room for a minus sign
+
+    open_end = _line(min_limit=0.01, min_limit_inclusive=False, init_val=0.02)
+    open_end.set_label_choice("frequency")                 # λ > 0.01 m  <=>  0 < ν < c/0.01
+    assert open_end._line_edit._message_limits == (0.0, pytest.approx(C / 0.01), False, False)
+    assert not open_end._accepts_shown(C / 0.01) and open_end._accepts_shown(C / 0.011)
+
+
+def test_line_edit_choices_with_zero_inf_and_nan(spy):
+    w = _line()
+    s = spy(w.valueChanged)
+    w.set_value(0.0)                                       # λ = 0
+    assert w._line_edit.text() == "0"
+    w.set_label_choice("frequency")
+    assert w._line_edit.text() == "inf" and w.get_value() == math.inf      # ν = c/0
+    w._line_edit.editingFinished.emit()                    # leaving the field is fine and changes nothing
+    assert w._line_edit._can_commit() and w.get_base_value() == 0.0
+    w.set_label_choice("wavelength")
+    assert w.get_value() == 0.0
+    w.set_value(math.inf)
+    assert w._line_edit.text() == "inf" and w.get_base_value() == math.inf
+    w.set_label_choice("frequency")
+    assert w._line_edit.text() == "0"
+    w.set_value(math.nan)
+    assert w._line_edit.text() == "nan" and math.isnan(w.get_value()) and math.isnan(w.get_base_value())
+    w._line_edit.editingFinished.emit()
+    assert math.isnan(w.get_value()) and len(s) == 0
+    for bad in ("1", True, None):
+        with pytest.raises(TypeError):
+            w.set_value(bad)
+        with pytest.raises(TypeError):
+            w.set_base_value(bad)
+
+
+def test_line_edit_choice_argument_errors():
+    with pytest.raises(TypeError, match="integer"):
+        ParameterLineEdit(label="N", init_val=1, value_is_int=True, unit_choices=[("a", 1)])
+    with pytest.raises(TypeError, match="integer"):
+        ParameterLineEdit(init_val=1, value_is_int=True, label_choices=[("a", "a")])
+    with pytest.raises(TypeError):
+        ParameterLineEdit(label="x", init_val=1.0, label_choices=[("a", "a")])       # label and label_choices
+    for scale in (0.0, -1.0, math.inf, "1"):
+        with pytest.raises((TypeError, ValueError)):
+            ParameterLineEdit(label="x", init_val=1.0, unit_choices=[("a", scale)])
+    with pytest.raises(ValueError):
+        ParameterLineEdit(label="x", init_val=1.0, unit_choices=[("a", 1.0, "k"), ("b", 2.0, "k")])
+    with pytest.raises(ValueError):
+        ParameterLineEdit(label="x", init_val=1.0, unit_choices=[("a", 1.0)], init_unit="b")
+    with pytest.raises(TypeError):
+        ParameterLineEdit(init_val=1.0, label_choices=[{"key": "a", "label": "a", "to_base": abs}])
+    with pytest.raises(ValueError):
+        ParameterLineEdit(init_val=1.0, label_choices=[("a", "a"), ("a", "b")])
+    with pytest.raises(ValueError):
+        ParameterLineEdit(init_val=1.0, label_choices=[("a", "a")], init_label_choice="b")
+    assert not hasattr(ParameterLineEdit, "get_shown_value")
+
+
+def test_line_edit_set_unit_choices_and_set_label(spy):
+    w = ParameterLineEdit(label="L", init_val=44.9, unit_choices=LENGTHS, init_unit="cm")
+    s = spy(w.valueChanged)
+    w.set_unit_choices([(r"\mathrm{km}", 1e3, "km"), (r"\mathrm{cm}", 1e-2, "cm")])
+    assert w.unit_keys() == ["km", "cm"] and w.get_unit() == "cm" and w.get_value() == 44.9   # kept: still there
+    w.set_unit_choices([(r"\mathrm{m}", 1.0, "m"), (r"\mathrm{dm}", 0.1, "dm")], current="dm")
+    assert w.get_unit() == "dm" and w.get_value() == 4.49 and w._line_edit.text() == "4.49"
+    w.set_unit_choices([(r"\mathrm{m}", 1.0, "m"), (r"\mathrm{dm}", 0.5, "dm")])       # the same key, another size
+    assert w.get_value() == 0.898 and w.get_base_value() == 44.9 * 1e-2
+    w.set_unit_choices([(r"\mathrm{m}", 1.0, "m")])
+    assert w.get_unit() == "m" and w.get_value() == 0.449 and len(s) == 0
+    with pytest.raises(ValueError):
+        w.set_unit_choices([])
+    names = spy(w.nameWidthChanged)
+    w.set_label(r"L_\mathrm{sample}")                      # a fixed name can still be changed
+    assert len(names) == 1 and w.get_name_width() == w._label.sizeHint().width()
+
+    line = _line()
+    line.set_unit_choices([(r"\mathrm{THz}", 1e12, "THz")], label_choice="frequency")
+    assert line.get_unit() == "m"
+    line.set_label_choice("frequency")
+    assert line.get_unit() == "THz"
+
+
+def test_line_edit_wheel_on_the_unit_keeps_a_typed_number(spy):
+    """Text typed but not committed is taken over, in the old unit, before the unit changes."""
+    w = ParameterLineEdit(label="L", init_val=10.0, unit_choices=LENGTHS, init_unit="mm")
+    values = spy(w.valueChanged)
+    w._line_edit.setText("20")
+    _pick(w._unit_combo, "cm")
+    assert values.calls == [(20.0,), (2.0,)]               # typed in mm, then converted to cm
+    assert w.get_value() == 2.0 and w._line_edit.text() == "2" and w.get_base_value() == 20 * 1e-3
+
+
+def test_math_label_micro_sign_is_upright_in_both_engines():
+    """A unit is written with the µ character; LaTeX gets a text-mode µ, mathtext the character."""
+    from sciwidgets.labels import math_label as ml
+    assert ml._for_latex("$\\mathrm{µm}$") == "$\\mathrm{\\mbox{\\textmu}m}$"
+    assert ml._for_mathtext("$\\mathrm{µm}$") == "$\\mathrm{µm}$"
+    assert ml.render_math_svg("$\\mathrm{µm}$", 18.0, 0.0, "black", False)
+
+
+def test_line_edit_choices_layout_focus_and_disabled(qapp):
+    from PySide6.QtCore import Qt
+    w, plain = _line(), ParameterLineEdit(label="t", init_val=1.0, unit=r"\mathrm{s}")
+    for row in (w, plain):
+        row.set_name_width(150)                            # as a panel column does
+        row.show()
+    qapp.processEvents()
+    name, eq, edit, unit = w._name_combo, w._eq_label, w._line_edit, w._unit_combo
+    left = plain._line_edit.geometry().left()
+    assert name.geometry().right() + 1 == eq.geometry().left()             # "=" right after the name
+    assert eq.geometry().right() + 1 == edit.geometry().left() == left     # the field where a plain row has it
+    assert 0 <= unit.geometry().left() - edit.geometry().right() <= 8
+    assert abs(name.height() - edit.height()) <= 2 and abs(unit.height() - edit.height()) <= 2
+    assert name.iconSize().height() <= name.height() - 4                   # the picture is not cut
+    # tab order: name -> field -> unit
+    assert name.nextInFocusChain() is edit
+    chain, nxt = [], edit.nextInFocusChain()
+    while nxt is not unit and len(chain) < 10:
+        chain.append(nxt)
+        nxt = nxt.nextInFocusChain()
+    assert nxt is unit and not any(c.focusPolicy() & Qt.TabFocus for c in chain)
+    width = w.sizeHint().width()
+    w.set_label_choice("frequency")                        # room was kept for the widest unit list
+    qapp.processEvents()
+    assert w.sizeHint().width() == width and edit.geometry().left() == left
+    w.setEnabled(False)
+    qapp.processEvents()
+    assert not name.isEnabled() and not unit.isEnabled() and not edit.isEnabled()
+    assert eq._rendered_color == eq.palette().color(QPalette.Disabled, QPalette.WindowText).getRgbF()
+    w.close()
+    plain.close()

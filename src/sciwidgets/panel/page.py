@@ -24,6 +24,12 @@ Items:
 * ``{"stretch": n}`` alone is empty space that takes a share ``n`` of the
   free room; on any other item it sets that item's share.
 
+A line edit whose name or unit is a choice (``"label_choices"``,
+``"unit_choices"``) has the number in the chosen unit as its value. Give the
+choices paths of their own, ``"label_path"`` and ``"unit_path"``: the chosen
+keys are then values of the page like any other (strings), read, set and
+reported under those paths, so number, unit and name are saved together.
+
 Containers may also have ``"defaults"``, and widgets may use
 ``"template"``; see :mod:`sciwidgets.panel.expand`.
 """
@@ -91,6 +97,8 @@ class ParameterPage(QWidget):
         """
         super().__init__(parent)
         self._widgets: Dict[str, ParameterWidgetBase] = {}
+        # label_path / unit_path -> (widget, "label" or "unit"): choices exposed as values
+        self._choices: Dict[str, Tuple[ParameterWidgetBase, str]] = {}
         self._columns: List[List[ParameterWidgetBase]] = []
 
         outer = QVBoxLayout(self)
@@ -168,13 +176,26 @@ class ParameterPage(QWidget):
         path = spec.get("path")
         if not path:
             raise ValueError(f"{where}: widget {spec.get('type')!r} has no 'path'")
-        if path in self._widgets:
-            raise ValueError(f"{where}: path {path!r} is used twice")
+        choice_paths = [(kind, spec[key]) for kind, key in (("label", "label_path"), ("unit", "unit_path"))
+                        if spec.get(key)]
+        used = [path] + [p for _, p in choice_paths]
+        for p in used:
+            if p in self._widgets or p in self._choices or used.count(p) > 1:
+                raise ValueError(f"{where}: path {p!r} is used twice")
 
         widget = widget_from_spec(spec)
+        for kind, p in choice_paths:
+            if not all(hasattr(widget, name) for name in ("get_unit", "set_unit", "get_label_choice",
+                                                          "set_label_choice", "unitChanged", "labelChoiceChanged")):
+                raise ValueError(f"{where}: '{kind}_path' needs a widget with name and unit choices "
+                                 f"(a line-edit), not {spec.get('type')!r}")
         self._widgets[path] = widget
         widget.valueChanged.connect(lambda v, p=path: self.valueChanged.emit(p, v))
         widget.configChanged.connect(lambda c, p=path: self.configChanged.emit(p, c))
+        for kind, p in choice_paths:
+            self._choices[p] = (widget, kind)
+            signal = widget.labelChoiceChanged if kind == "label" else widget.unitChanged
+            signal.connect(lambda key, p=p: self.valueChanged.emit(p, key))
         return widget
 
     # ----- alignment -----
@@ -196,15 +217,25 @@ class ParameterPage(QWidget):
 
     # ----- widgets -----
     def paths(self) -> List[str]:
-        """Return the widget paths in layout order."""
-        return list(self._widgets)
+        """Return the value paths in layout order.
+
+        These are the widget paths; a widget's ``"label_path"`` and
+        ``"unit_path"`` follow its own path.
+        """
+        out: List[str] = []
+        for path, widget in self._widgets.items():
+            out.append(path)
+            out.extend(p for p, (w, _) in self._choices.items() if w is widget)
+        return out
 
     def get_widget(self, path: str) -> ParameterWidgetBase:
-        """Return the widget at a path.
+        """Return the widget at a path (for a label or unit path: the widget it belongs to).
 
         Raises:
             KeyError: If no widget has this path.
         """
+        if path in self._choices:
+            return self._choices[path][0]
         try:
             return self._widgets[path]
         except KeyError:
@@ -228,22 +259,62 @@ class ParameterPage(QWidget):
 
     # ----- values and configuration -----
     def get_value(self) -> Dict[str, Any]:
-        """Return all values as ``{path: value}``."""
-        return {p: w.get_value() for p, w in self._widgets.items()}
+        """Return all values as ``{path: value}``.
+
+        A label or unit path has the key of the chosen name or unit (``None``
+        for a unit path while the chosen name has a fixed unit).
+        """
+        out: Dict[str, Any] = {}
+        for path in self.paths():
+            if path in self._choices:
+                widget, kind = self._choices[path]
+                out[path] = widget.get_label_choice() if kind == "label" else widget.get_unit()
+            else:
+                out[path] = self._widgets[path].get_value()
+        return out
 
     def set_value(self, values: Mapping[str, Any]) -> None:
         """Set values by path, without emitting ``valueChanged``.
 
         Unknown paths are ignored; widgets missing from ``values`` keep their
-        value.
+        value. The order of ``values`` does not matter: chosen names (label
+        paths) are set first, then units (which belong to a name), then the
+        values, so a number given with its unit and name ends up exactly as
+        given. A unit of ``None`` is skipped.
 
         Args:
             values: ``{path: value}``.
         """
+        for wanted in ("label", "unit"):
+            for p, v in values.items():
+                widget, kind = self._choices.get(p, (None, ""))
+                if kind != wanted or v is None:
+                    continue
+                if kind == "label":
+                    widget.set_label_choice(v)
+                else:
+                    widget.set_unit(v)
         for p, v in values.items():
             w = self._widgets.get(p)
             if w is not None:
                 w.set_value(v)
+
+    def get_base_value(self, path: str) -> Any:
+        """Return the value at a path as the base quantity in the base unit.
+
+        For a line edit whose value is the number in a chosen unit (and for
+        a chosen name), the converted value an app computes with; for any
+        other widget, its value.
+
+        Raises:
+            KeyError: If no widget has this path (a label or unit path has
+                no base value).
+        """
+        try:
+            widget = self._widgets[path]
+        except KeyError:
+            raise KeyError(f"no widget with path {path!r}") from None
+        return getattr(widget, "get_base_value", widget.get_value)()
 
     def get_config(self) -> Dict[str, Dict[str, Any]]:
         """Return all configurations as ``{path: config}``."""

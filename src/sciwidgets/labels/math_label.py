@@ -5,9 +5,12 @@ from __future__ import annotations
 import io
 import re
 import shutil
-from typing import Optional, List, Dict, Any
+from functools import lru_cache
+from typing import Optional, List, Dict, Any, Tuple
 
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties
+from matplotlib.textpath import text_to_path
 
 from PySide6.QtCore import QSize, QRectF, QByteArray, Signal, Qt, QEvent, QTimer
 from PySide6.QtGui import QPainter, QPalette, QColor
@@ -26,6 +29,101 @@ def _for_mathtext(text: str) -> str:
     """
     text = re.sub(r"\\displaystyle\s*\\frac(?![A-Za-z])", r"\\dfrac", text)
     return re.sub(r"\\displaystyle(?![A-Za-z])\s*", "", text)
+
+
+def _for_latex(text: str) -> str:
+    """Text with a micro sign, in a form external LaTeX renders (upright).
+
+    A unit is written with the character itself, ``\\mathrm{µm}``: mathtext
+    sets it upright as it is; LaTeX would drop it in math mode (and ``\\mu``
+    is italic in both), so it becomes ``\\mbox{\\textmu}`` there.
+    """
+    return text.replace("\u00b5", r"\mbox{\textmu}").replace("\u03bc", r"\mbox{\textmu}")
+
+
+def latex_enabled() -> bool:
+    """Return whether external LaTeX rendering is currently allowed (see ``set_latex_enabled``)."""
+    return _latex_enabled
+
+
+@lru_cache(maxsize=4096)
+def render_math_svg(
+        text: str,
+        font_size: float,
+        pad_inches: float = 0.06,
+        color: str | Tuple[float, float, float, float] = "black",
+        use_tex: bool = False,
+) -> bytes:
+    """Render text to SVG bytes using Matplotlib (the one renderer of this package).
+
+    Uses a standalone :class:`matplotlib.figure.Figure` rather than
+    ``pyplot``, so no global Matplotlib state or GUI backend is touched. The
+    result is cached: the same text, size, padding, color and engine is
+    rendered once per process (a LaTeX rendering starts a process).
+
+    Args:
+        text: Text passed to Matplotlib, math already wrapped in ``$...$``.
+        font_size: Font size in points.
+        pad_inches: Padding in inches around the tight bounding box.
+        color: Text color, as a color name or an RGBA tuple of floats in
+            ``[0, 1]`` (hashable, it is part of the cache key).
+        use_tex: Render with external LaTeX instead of mathtext.
+
+    Returns:
+        bytes: Raw SVG data.
+    """
+    text = _for_latex(text) if use_tex else _for_mathtext(text)
+    fig = Figure()
+    fig.patch.set_alpha(0.0)  # Transparent background
+
+    # Centered text
+    fig.text(
+        0.5,
+        0.5,
+        text,
+        fontsize=font_size,
+        ha="center",
+        va="center",
+        usetex=use_tex,
+        color=color,
+    )
+
+    buf = io.BytesIO()
+    fig.savefig(
+        buf,
+        format="svg",
+        bbox_inches="tight",
+        pad_inches=pad_inches,
+        transparent=True,
+    )
+    return buf.getvalue()
+
+
+@lru_cache(maxsize=4096)
+def math_text_metrics(text: str, font_size: float, use_tex: bool = False) -> Tuple[float, float, float]:
+    """Return where the ink and the baseline of a rendered text are, in points.
+
+    Matplotlib lays a text out in a box that is at least as tall as the line
+    "lp" of its font, so short and tall texts share a baseline. This gives
+    the numbers needed to place several pictures from :func:`render_math_svg`
+    on one baseline (as the items of a :class:`MathComboBox` are).
+
+    Args:
+        text: Text as passed to :func:`render_math_svg` (with ``$...$``).
+        font_size: Font size in points.
+        use_tex: Measure for external LaTeX instead of mathtext.
+
+    Returns:
+        tuple: ``(ascent, descent, baseline)``: how far the ink reaches above
+        and below the baseline, and the height of the baseline above the
+        bottom edge of the picture rendered with ``pad_inches=0`` (add the
+        padding otherwise).
+    """
+    text = _for_latex(text) if use_tex else _for_mathtext(text)
+    prop = FontProperties(size=font_size)
+    _, height, descent = text_to_path.get_text_width_height_descent(text, prop, "TeX" if use_tex else True)
+    _, _, line_descent = text_to_path.get_text_width_height_descent("lp", prop, "TeX" if use_tex else False)
+    return float(height - descent), float(descent), float(max(descent, line_descent))
 
 
 def set_latex_enabled(enabled: bool) -> None:
@@ -275,10 +373,7 @@ class MathLabel(QLabel):
             pad_inches: float = 0.06,
             color: str | tuple[float, float, float, float] = "black",
     ) -> bytes:
-        """Render text to SVG bytes using Matplotlib.
-
-        Uses a standalone :class:`matplotlib.figure.Figure` rather than
-        ``pyplot``, so no global Matplotlib state or GUI backend is touched.
+        """Render text to SVG bytes using Matplotlib (see :func:`render_math_svg`, cached).
 
         Args:
             text: Text passed to Matplotlib for rendering. This may be plain
@@ -293,32 +388,7 @@ class MathLabel(QLabel):
         Returns:
             bytes: Raw SVG data.
         """
-        if not self._use_tex:
-            text = _for_mathtext(text)
-        fig = Figure()
-        fig.patch.set_alpha(0.0)  # Transparent background
-
-        # Centered text
-        fig.text(
-            0.5,
-            0.5,
-            text,
-            fontsize=font_size,
-            ha="center",
-            va="center",
-            usetex=self._use_tex,
-            color=color,
-        )
-
-        buf = io.BytesIO()
-        fig.savefig(
-            buf,
-            format="svg",
-            bbox_inches="tight",
-            pad_inches=pad_inches,
-            transparent=True,
-        )
-        return buf.getvalue()
+        return render_math_svg(text, font_size, pad_inches, color, self._use_tex)
 
     def _update_natural_size(self) -> None:
         """Update the cached natural size from the loaded SVG.

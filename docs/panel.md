@@ -109,7 +109,64 @@ the setters are silent, and setters ignore paths they don't know, so a file
 saved by an older version still loads.
 
 Single widgets: `paths()`, `get_widget(path)`, `items()`,
-`set_widget_visible(path, bool)`, `set_widget_enabled(path, bool)`.
+`set_widget_visible(path, bool)`, `set_widget_enabled(path, bool)`,
+`get_base_value(path)`.
+
+## Name and unit choices
+
+A `line-edit` takes `"unit_choices"` and `"label_choices"` as in Python (see
+[ParameterLineEdit](params.md#choosing-the-unit-and-the-name)); in JSON a unit
+is `["\\mathrm{mm}", 1e-3, "mm"]` and a conversion is `"reciprocal": k`
+(functions cannot be written in JSON). Its value is the number as entered, in
+the chosen unit and for the chosen name, so give the two choices paths of
+their own and they are stored with the number:
+
+```json
+{"type": "line-edit", "path": "line.value",
+ "label_path": "line.quantity", "unit_path": "line.unit",
+ "init_val": 44.9, "init_unit": "mm", "min_limit": 0, "min_limit_inclusive": false,
+ "label_choices": [
+   {"key": "wavelength", "label": "\\lambda",
+    "unit_choices": [["\\mathrm{m}", 1, "m"], ["\\mathrm{mm}", 1e-3, "mm"]]},
+   {"key": "frequency", "label": "\\nu", "reciprocal": 299792458.0,
+    "unit_choices": [["\\mathrm{Hz}", 1, "Hz"], ["\\mathrm{GHz}", 1e9, "GHz"]]}]}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `"label_path"` | Path under which the chosen name (its key, a string) is a value of the page |
+| `"unit_path"` | Path under which the chosen unit (its key) is a value of the page |
+
+```python
+page.get_value()        # {"line.value": 6.7, "line.quantity": "frequency", "line.unit": "GHz", ...}
+page.get_base_value("line.value")     # 0.0447... : the wavelength in m, for computing
+```
+
+The three paths behave like any other value: `get_value()` returns them and
+`set_value()` restores them, so a saved file reads as the user typed it and
+opens with exactly the same number. `set_value` takes them in any order:
+names are set first, then units (a unit belongs to a name), then the numbers.
+Given only a unit or a name, it converts the number, as a pick by the user
+does. A unit path is `None` while the chosen name has a fixed unit. Without
+the two keys a number alone does not say what it means: leave them out only
+where the choice is fixed by the app.
+
+`get_base_value(path)` (pages and tabs) gives the value as the base quantity
+in the base unit, converted when asked; for any other widget it is the value.
+The limits of the description are those of the base value.
+
+When the user picks another name or unit, `valueChanged` reports the name
+path (for a name), then the unit path (if the unit changed), then the
+widget's path with the converted number, always and last. The page is in its
+new state before the first of them, so `get_value()` is coherent inside every
+handler; an app that follows single notifications has number, unit and name
+together once the widget's own path arrives.
+
+`get_widget(path)` of a choice path returns the line edit it belongs to.
+
+In a column, a name combo box takes part in the name alignment: its "=" stays
+right after it and the fields of all rows keep one left edge. A unit combo box
+starts right after the field, where a fixed unit label starts.
 
 ## Shorter descriptions
 
