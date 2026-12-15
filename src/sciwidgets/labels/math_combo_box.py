@@ -86,7 +86,7 @@ class _MathItemDelegate(QStyledItemDelegate):
             state = "selected"
         else:
             state = "normal"
-        self._combo._paint_item(painter, index.row(), rect, state)
+        self._combo._paint_item(painter, index.row(), rect, state, "list")
 
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
         """Return a row's size: room for the widest and tallest item.
@@ -124,11 +124,12 @@ class MathComboBox(QComboBox):
         - The SVG renderers are cached per text, color, size and engine;
           nothing is rendered twice, also not by another combo box. No
           pixmaps are made, so nothing depends on the device pixel ratio.
-        - The text takes the palette's ``WindowText`` color, like a
-          ``MathLabel``, chosen when painting, so it follows light and dark
-          mode. A disabled box (or row) shows its items in the palette's
-          disabled text color; the highlighted row of the list takes
-          ``HighlightedText``.
+        - The text takes the colors Qt gives a combo box's own text, chosen
+          when painting, so it follows light and dark mode: the box's
+          ``ButtonText``, the list rows' ``Text`` and the highlighted row's
+          ``HighlightedText``; disabled, the palette's disabled color of the
+          same role. (Not ``WindowText``: on macOS a combo box has a palette of
+          its own, whose ``WindowText`` is a grey.)
 
     Signals:
         currentKeyChanged (object): The user picked another item; sends its
@@ -250,12 +251,21 @@ class MathComboBox(QComboBox):
             self._last_key = key
             self.currentKeyChanged.emit(key)
 
-    def _current_colors(self) -> Tuple[Rgba, Rgba, Rgba]:
-        """Return the text colors of the normal, disabled and highlighted states."""
-        pal = self.palette()
+    def _current_colors(self, place: str = "box") -> Tuple[Rgba, Rgba, Rgba]:
+        """Return the text colors of the normal, disabled and highlighted states.
+
+        Args:
+            place: ``"box"`` (the closed box: ``ButtonText``, as Qt draws a combo
+                box's label) or ``"list"`` (the popup's rows: ``Text``, as an item
+                view draws its rows).
+        """
+        if place == "list":
+            pal, role = self.view().palette(), QPalette.Text
+        else:
+            pal, role = self.palette(), QPalette.ButtonText
         return (
-            QColor(pal.color(QPalette.Active, QPalette.WindowText)).getRgbF(),
-            QColor(pal.color(QPalette.Disabled, QPalette.WindowText)).getRgbF(),
+            QColor(pal.color(QPalette.Active, role)).getRgbF(),
+            QColor(pal.color(QPalette.Disabled, role)).getRgbF(),
             QColor(pal.color(QPalette.Active, QPalette.HighlightedText)).getRgbF(),
         )
 
@@ -268,7 +278,8 @@ class MathComboBox(QComboBox):
             return 0, 0, 0
         return self._canvas([f"${text}$" for text, _ in self._items])
 
-    def _paint_item(self, painter: QPainter, index: int, rect: QRect, state: str) -> None:
+    def _paint_item(self, painter: QPainter, index: int, rect: QRect, state: str,
+                    place: str = "box") -> None:
         """Paint an item as vector SVG at the left of ``rect``, vertically centered.
 
         The item's slot (see ``_layout``) is placed as Qt places an icon of
@@ -279,11 +290,12 @@ class MathComboBox(QComboBox):
             index: Row of the item.
             rect: The style's room for the item's text.
             state: ``"normal"``, ``"disabled"`` or ``"selected"`` (its color).
+            place: ``"box"`` or ``"list"``: whose colors (see ``_current_colors``).
         """
         if not 0 <= index < len(self._items):
             return
         width, height, baseline_y = self._layout()
-        normal, disabled, selected = self._current_colors()
+        normal, disabled, selected = self._current_colors(place)
         color = {"normal": normal, "disabled": disabled, "selected": selected}[state]
         text = f"${self._items[index][0]}$"
         renderer = _item_renderer(text, self._font_size, color, self._use_tex)

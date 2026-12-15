@@ -381,16 +381,26 @@ def _view_option(view):
 
 
 def test_math_combo_box_colors(qapp, monkeypatch):
+    from PySide6.QtGui import QColor
     from PySide6.QtCore import QRect, Qt
     from PySide6.QtGui import QImage, QPainter
     from PySide6.QtWidgets import QStyle
     from sciwidgets.labels import MathComboBox
     box = MathComboBox([r"\mathrm{m}", r"\mathrm{mm}"])
     pal = box.palette()
-    want = {"normal": pal.color(QPalette.Active, QPalette.WindowText).getRgbF(),
-            "disabled": pal.color(QPalette.Disabled, QPalette.WindowText).getRgbF(),
+    want = {"normal": pal.color(QPalette.Active, QPalette.ButtonText).getRgbF(),
+            "disabled": pal.color(QPalette.Disabled, QPalette.ButtonText).getRgbF(),
             "selected": pal.color(QPalette.Active, QPalette.HighlightedText).getRgbF()}
     assert box._current_colors() == tuple(want[k] for k in ("normal", "disabled", "selected"))
+    vpal = box.view().palette()                            # the list's rows: Text, as an item view
+    assert box._current_colors("list")[:2] == (vpal.color(QPalette.Active, QPalette.Text).getRgbF(),
+                                               vpal.color(QPalette.Disabled, QPalette.Text).getRgbF())
+    # a combo box's own palette (macOS gives combo boxes a grey WindowText) does not grey the box
+    grey = QPalette(pal)
+    grey.setColor(QPalette.Active, QPalette.WindowText, QColor(128, 128, 128))
+    box.setPalette(grey)
+    assert box._current_colors()[0] == want["normal"]
+    box.setPalette(pal)
     for state, rgba in want.items():                       # each state in its color, on a clear canvas
         img = QImage(60, 30, QImage.Format_ARGB32_Premultiplied)
         img.fill(Qt.transparent)
@@ -410,7 +420,8 @@ def test_math_combo_box_colors(qapp, monkeypatch):
 
     # the list: selected rows take HighlightedText, disabled rows the disabled grey
     seen = []
-    monkeypatch.setattr(box, "_paint_item", lambda painter, row, rect, state: seen.append((row, state)))
+    monkeypatch.setattr(box, "_paint_item",
+                        lambda painter, row, rect, state, place: seen.append((row, state, place)))
     view = box.view()
     for flags, expected in ((QStyle.State_Enabled | QStyle.State_Selected, "selected"),
                             (QStyle.State_Enabled, "normal"), (QStyle.State_None, "disabled")):
@@ -421,7 +432,7 @@ def test_math_combo_box_colors(qapp, monkeypatch):
         p = QPainter(img)
         box._delegate.paint(p, opt, box.model().index(1, 0))
         p.end()
-        assert seen[-1] == (1, expected)
+        assert seen[-1] == (1, expected, "list")
 
 
 def test_math_combo_box_follows_the_palette(qapp):
