@@ -3,7 +3,7 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
-## Unreleased
+## 0.19.0 — 2026-12-16
 
 - Panels: `align="page"` (`ParameterPage`), or `"align": "page"` on a tab or for all tabs in a
   `ParameterTabs` description, gives the widgets of all groups of a page one name width and one value
