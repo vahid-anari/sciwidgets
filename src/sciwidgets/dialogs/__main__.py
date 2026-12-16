@@ -70,6 +70,12 @@ def _demo_main() -> int:
         show_critical(
             "Load Error", "The selected file could not be opened.",
             "Check that the file exists and that you can read it.", parent=win,
+            details=(
+                "Traceback (most recent call last):\n"
+                '  File "loader.py", line 42, in load\n'
+                "    data = read_table(path)\n"
+                "FileNotFoundError: [Errno 2] No such file or directory: 'data/run_07.csv'"
+            ),
         )
 
     def rich_info() -> None:

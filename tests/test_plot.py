@@ -351,3 +351,22 @@ def test_scrollable_figure_hidpi_dpi():
     sf.show()
     assert sf.canvas_size() == (1200, 600)
 
+
+
+def test_offset_math():
+    def offset_text(canvas):
+        ax = canvas.axes("flux")
+        canvas.line("flux").set_data([0, 1, 2], [1e-9, 3e-9, 2e-9])
+        ax.relim()
+        ax.autoscale_view()
+        canvas.figure.canvas.draw()
+        return ax.yaxis.get_offset_text().get_text()
+
+    plain = make_canvas()
+    assert "e" in offset_text(plain) and "times" not in offset_text(plain)
+    desc_canvas = PlotCanvas({"layout": {"mosaic": [["flux"]]},
+                              "panels": {"flux": {"curves": {"flux": {"label": "F"}}}},
+                              "axes_style": {"offset_math": True}})
+    assert "\\times" in offset_text(desc_canvas) and "10^{" in offset_text(desc_canvas)
+    import matplotlib as mpl
+    assert mpl.rcParams["axes.formatter.use_mathtext"] is False  # the global setting is untouched

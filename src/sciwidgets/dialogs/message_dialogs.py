@@ -129,7 +129,11 @@ class TitledDialogBase(QDialog):
 
 
 class MessageDialog(TitledDialogBase):
-    """Simple informational dialog with a single acknowledgement button."""
+    """Simple informational dialog with a single acknowledgement button.
+
+    With ``details``, a *Details…* button beside *OK* opens the long text (for
+    example a traceback) as plain text in a scrollable window with *Copy*.
+    """
 
     def __init__(
             self,
@@ -138,6 +142,7 @@ class MessageDialog(TitledDialogBase):
             informative_text: str = "",
             icon: Optional[DialogIcon] = None,
             parent: Optional[QWidget] = None,
+            details: str = "",
     ) -> None:
         """Initialize the message dialog.
 
@@ -147,6 +152,8 @@ class MessageDialog(TitledDialogBase):
             informative_text: Optional secondary explanatory text.
             icon: Optional standard dialog icon preset.
             parent: Optional parent widget.
+            details: Optional long plain text shown by a *Details…* button;
+                empty means no button.
         """
 
         super().__init__(
@@ -162,13 +169,48 @@ class MessageDialog(TitledDialogBase):
         ok_btn.setAutoDefault(True)
         ok_btn.clicked.connect(self.accept)
 
+        self._title = title
+        self._details = details
+        self.details_btn: Optional[QPushButton] = None
+
         btn_layout = QHBoxLayout()
         btn_layout.addStretch(1)
+        if details:
+            self.details_btn = QPushButton("Details…")
+            self.details_btn.setAutoDefault(False)
+            self.details_btn.clicked.connect(self._show_details)
+            btn_layout.addWidget(self.details_btn)
         btn_layout.addWidget(ok_btn)
         btn_layout.addStretch(1)
 
         self.add_layout(btn_layout)
         self.setFixedSize(self.sizeHint())
+
+    def details(self) -> str:
+        """Return the long text behind the *Details…* button (empty if none)."""
+
+        return self._details
+
+    def details_dialog(self) -> InfoDialog:
+        """Build the window that shows the details: plain text, monospace, with *Copy*.
+
+        Returns:
+            The details window, not yet shown.
+        """
+
+        dlg = InfoDialog(
+            title=f"{self._title} — Details",
+            html_text=f"<pre>{html.escape(self._details)}</pre>",
+            icon=None,
+            parent=self,
+        )
+        dlg.resize(640, 420)
+        return dlg
+
+    def _show_details(self) -> None:
+        """Open the details window over this dialog."""
+
+        self.details_dialog().exec()
 
 
 class InfoDialog(QDialog):
@@ -223,6 +265,7 @@ class InfoDialog(QDialog):
         browser.setHtml(html_text)
         browser.moveCursor(QTextCursor.Start)
         self._browser = browser
+        self._html = html_text
         main_layout.addWidget(browser, 1)
 
         btn_layout = QHBoxLayout()
@@ -240,6 +283,31 @@ class InfoDialog(QDialog):
         btn_layout.addWidget(close_btn)
 
         main_layout.addLayout(btn_layout)
+
+    def html(self) -> str:
+        """Return the HTML last given to the dialog."""
+
+        return self._html
+
+    def set_html(self, html_text: str) -> None:
+        """Replace the shown text, keeping the scroll position where possible.
+
+        For a window that stays open and follows the app (e.g. values derived
+        from a panel): the text changes without jumping back to the top.
+
+        Args:
+            html_text: New rich HTML content.
+        """
+
+        if html_text == self._html:
+            return
+        v_bar = self._browser.verticalScrollBar()
+        h_bar = self._browser.horizontalScrollBar()
+        v, h = v_bar.value(), h_bar.value()
+        self._html = html_text
+        self._browser.setHtml(html_text)
+        v_bar.setValue(min(v, v_bar.maximum()))
+        h_bar.setValue(min(h, h_bar.maximum()))
 
     def _copy_to_clipboard(self) -> None:
         """Copy the visible dialog text to the clipboard."""
@@ -410,6 +478,7 @@ def show_information(
         text: str,
         informative_text: str = "",
         parent: Optional[QWidget] = None,
+        details: str = "",
 ) -> None:
     """Show an informational message dialog.
 
@@ -418,9 +487,10 @@ def show_information(
         text: Main dialog text.
         informative_text: Optional secondary explanatory text.
         parent: Optional parent widget.
+        details: Optional long plain text (e.g. a traceback) behind a *Details…* button.
     """
 
-    dlg = MessageDialog(title, text, informative_text, icon=DialogIcon.INFORMATION, parent=parent)
+    dlg = MessageDialog(title, text, informative_text, icon=DialogIcon.INFORMATION, parent=parent, details=details)
     dlg.exec()
 
 
@@ -483,6 +553,7 @@ def show_warning(
         text: str,
         informative_text: str = "",
         parent: Optional[QWidget] = None,
+        details: str = "",
 ) -> None:
     """Show a warning message dialog.
 
@@ -491,9 +562,10 @@ def show_warning(
         text: Main warning text.
         informative_text: Optional secondary explanatory text.
         parent: Optional parent widget.
+        details: Optional long plain text (e.g. a traceback) behind a *Details…* button.
     """
 
-    dlg = MessageDialog(title, text, informative_text, icon=DialogIcon.WARNING, parent=parent)
+    dlg = MessageDialog(title, text, informative_text, icon=DialogIcon.WARNING, parent=parent, details=details)
     dlg.exec()
 
 
@@ -502,6 +574,7 @@ def show_critical(
         text: str,
         informative_text: str = "",
         parent: Optional[QWidget] = None,
+        details: str = "",
 ) -> None:
     """Show a critical-error message dialog.
 
@@ -510,9 +583,10 @@ def show_critical(
         text: Main error text.
         informative_text: Optional secondary explanatory text.
         parent: Optional parent widget.
+        details: Optional long plain text (e.g. a traceback) behind a *Details…* button.
     """
 
-    dlg = MessageDialog(title, text, informative_text, icon=DialogIcon.CRITICAL, parent=parent)
+    dlg = MessageDialog(title, text, informative_text, icon=DialogIcon.CRITICAL, parent=parent, details=details)
     dlg.exec()
 
 

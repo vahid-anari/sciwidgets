@@ -3,6 +3,15 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
+## Unreleased
+
+- `show_critical`, `show_warning`, `show_information` and `MessageDialog` take `details=`: a long
+  plain text (e.g. a traceback) behind a *Details…* button, shown in a scrollable window with *Copy*.
+- `InfoDialog.set_html(html)` changes the text of an open dialog and keeps the scroll position, for
+  a window that follows the app; `html()` returns the last HTML.
+- `axes_style["offset_math"]` (off by default) writes a plot axis' offset as ×10ⁿ instead of `1e-9`,
+  for that canvas only.
+
 ## 0.17.0 — 2026-12-15
 - `MathComboBox` items take the colors Qt gives a combo box's own text (`ButtonText` in the box, `Text` in the list), made opaque: macOS gives text colors 85 % opacity, which made the thin math strokes look grey beside a `MathLabel`.
 - Switching light and dark (`set_color_scheme`, and the style sheet applied again after it) no longer crashes now and then: Python's garbage collector is paused while Qt sends every widget the change, so it cannot free a dropped page or dialog in the middle of that walk.

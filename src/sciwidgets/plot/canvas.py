@@ -119,6 +119,7 @@ DEFAULT_AXES_STYLE: Dict[str, Any] = {
     "x_format": "plain",
     "y_format": "sci",
     "sci_limits": [-2, 3],
+    "offset_math": False,
     "grid": {},
     "grid_value": {"alpha": 0.3},
     "ticks_x": {},
@@ -131,7 +132,9 @@ DEFAULT_AXES_STYLE: Dict[str, Any] = {
 
 ``minor_locator`` is the number of minor intervals per major one, for x and
 y; ``x_format``/``y_format`` are ``"plain"`` or ``"sci"`` (scientific with
-an offset text when outside ``sci_limits``); ``ticks_x``/``ticks_y`` are
+an offset text when outside ``sci_limits``); ``offset_math`` writes that
+offset text as ×10ⁿ instead of ``1e-9`` (for this canvas only, unlike
+Matplotlib's ``axes.formatter.use_mathtext``); ``ticks_x``/``ticks_y`` are
 extra tick settings for one axis only (e.g. ``{"pad": 5}``); ``label_pad``
 is the x and y label distance in points (``None`` = Matplotlib's default);
 ``grid`` styles all grid lines, ``grid_value`` additionally the lines along
@@ -530,7 +533,7 @@ class PlotCanvas(FigureCanvasQTAgg):
         if ny:
             ax.yaxis.set_minor_locator(AutoMinorLocator(ny))
         for name, axis_obj in (("x", ax.xaxis), ("y", ax.yaxis)):
-            fmt = ScalarFormatter(useOffset=st[f"{name}_format"] == "sci")
+            fmt = ScalarFormatter(useOffset=st[f"{name}_format"] == "sci", useMathText=bool(st["offset_math"]))
             if st[f"{name}_format"] == "sci":
                 fmt.set_scientific(True)
                 fmt.set_powerlimits(tuple(st["sci_limits"]))

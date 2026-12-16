@@ -158,11 +158,17 @@ keys of `DEFAULT_AXES_STYLE`:
 
 ```json
 "axes_style": {
+  "offset_math": true,
   "label_font": {"fontsize": 13, "fontname": "Times New Roman"},
   "ticks": {"labelsize": 11, "right": false},
   "zero_line": {"color": "k", "linestyle": "--", "alpha": 0.6}
 }
 ```
+
+`"offset_math": true` writes the offset above an axis as ×10⁻⁹ instead of
+`1e-9`. It applies to this canvas only (no need to change Matplotlib's global
+`axes.formatter.use_mathtext`), and is off by default so existing plots keep
+their look.
 
 ## Light and dark mode
 

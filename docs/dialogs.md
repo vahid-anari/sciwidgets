@@ -23,13 +23,37 @@ show_warning(
 show_critical("Load Error", "The selected file could not be opened.", parent=window)
 ```
 
-All three take `(title, text, informative_text="", parent=None)`. `text` is
+All three take `(title, text, informative_text="", parent=None, details="")`. `text` is
 the main message; `informative_text` is an optional second, smaller
 paragraph. Both accept simple HTML (`<b>`, `<code>`, links) and `\n` for line
 breaks.
 
 Pass `parent` whenever you have a window: the dialog then opens centered over
 it, and on macOS it belongs to that window.
+
+### Details
+
+All three also take `details=`: a long plain text, such as a traceback, that
+should not fill the message itself. A *Details…* button then appears beside
+*OK* and opens the text in a scrollable, resizable window, in a monospace font,
+with *Copy*:
+
+```python
+import traceback
+
+try:
+    run_solver()
+except Exception as exc:
+    show_critical(
+        "Solve Failed",
+        "The solver stopped with an error.",
+        str(exc),
+        parent=window,
+        details=traceback.format_exc(),
+    )
+```
+
+The text is shown exactly as written (no HTML). Enter still means *OK*.
 
 ## Questions
 
@@ -79,6 +103,24 @@ show_rich_information(
 
 Optional arguments: `icon` (a `DialogIcon`, or `None` for no icon) and
 `copy_button=False` to hide the *Copy* button.
+
+### A window whose text changes
+
+For a window that stays open and follows the app (values derived from a
+panel, a running log), make an `InfoDialog` yourself, `show()` it instead of
+`exec()`, and change its text with `set_html`. The scroll position is kept,
+so the reader does not jump back to the top at every change:
+
+```python
+from sciwidgets.dialogs import InfoDialog
+
+scales = InfoDialog("Derived Scales", derived_scales_html(), parent=window)
+scales.show()
+panel.valueChanged.connect(lambda *_: scales.set_html(derived_scales_html()))
+```
+
+`html()` returns the HTML last given; setting the same text again does
+nothing.
 
 ## About dialog
 
