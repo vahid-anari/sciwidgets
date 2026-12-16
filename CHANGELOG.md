@@ -3,7 +3,7 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
-## Unreleased
+## 0.18.0 — 2026-12-16
 
 - `show_critical`, `show_warning`, `show_information` and `MessageDialog` take `details=`: a long
   plain text (e.g. a traceback) behind a *Details…* button, shown in a scrollable window with *Copy*.
