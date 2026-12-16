@@ -342,3 +342,37 @@ def test_show_formula_off_leaves_out_the_formula_box(qapp):
         on, off = cls(), cls(show_formula=False)
         assert off._f1.parentWidget().isHidden() and not on._f1.parentWidget().isHidden()
         assert "w_l" in off._symmetric_cb.toolTip() and on._symmetric_cb.toolTip() == ""
+
+
+# ----- size before the first show -----
+def _states():
+    def asym(w):
+        w._symmetric_cb.setChecked(False)
+
+    def steps(w):
+        w.set_value({"y": [10.0, 20.0, 5.0], "x0": [0.0, 50.0, 150.0], "w": [0.0, 3.0, 8.0]})
+
+    return [(StepProfileWidget, STEP, []), (StepProfileWidget, STEP, [steps]),
+            (StepProfileWidget, STEP, [steps, asym]), (PulseProfileWidget, PULSE, []),
+            (PulseProfileWidget, PULSE, [asym])]
+
+
+@pytest.mark.parametrize("cls, spec, actions", _states())
+def test_size_hint_before_the_first_show(cls, spec, actions):
+    """An editor never shown has the minimum size of what it shows (was ~140 px too tall in constant mode)."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    def make():
+        w = cls(spec)
+        for act in actions:
+            act(w)
+        return w
+
+    hidden = make().minimumSizeHint()
+    shown = make()
+    shown.show()
+    QCoreApplication.processEvents()
+    assert hidden == shown.minimumSizeHint()
+    shown.close()
+    shown.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)

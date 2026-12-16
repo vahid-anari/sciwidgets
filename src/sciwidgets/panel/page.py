@@ -18,7 +18,11 @@ its id::
 Items:
 
 * ``{"column": [...]}`` stacks items vertically; the name and value columns
-  of the widgets directly in it are aligned.
+  of the widgets directly in it are aligned. With ``align="page"`` the
+  widgets of all columns of the page share one name width and one value
+  width instead, so sliders in different groups start and end at the same x
+  (widgets at the same depth: a widget outside any group sits a group margin
+  further left).
 * ``{"row": [...]}`` places items side by side.
 * ``{"group": "Title", "column": [...]}`` (or ``"row"``) draws a titled box.
 * ``{"stretch": n}`` alone is empty space that takes a share ``n`` of the
@@ -49,6 +53,7 @@ from .factory import widget_from_spec
 __all__ = ["ParameterPage"]
 
 _CONTAINER_KEYS = frozenset({"column", "row", "group", "stretch"})
+_ALIGN_MODES = ("column", "page")
 
 
 class ParameterPage(QWidget):
@@ -79,6 +84,7 @@ class ParameterPage(QWidget):
             *,
             templates: Optional[Mapping[str, Any]] = None,
             defaults: Optional[Mapping[str, Any]] = None,
+            align: str = "column",
     ) -> None:
         """Build the page.
 
@@ -88,14 +94,20 @@ class ParameterPage(QWidget):
             parent: Parent widget.
             templates: Named widget descriptions usable with ``"template"``.
             defaults: Defaults for every widget on the page.
+            align: ``"column"`` aligns the name and value widths inside each
+                column (group) on its own; ``"page"`` aligns them over all
+                columns of the page.
 
         Raises:
             ValueError: If an item is malformed, a widget has no ``"path"``,
-                or a path is used twice.
+                a path is used twice, or ``align`` is unknown.
             TypeError: If a widget description has an argument its
                 constructor does not accept.
         """
+        if align not in _ALIGN_MODES:
+            raise ValueError(f"align must be one of {_ALIGN_MODES}, not {align!r}")
         super().__init__(parent)
+        self._align_mode = align
         self._widgets: Dict[str, ParameterWidgetBase] = {}
         # label_path / unit_path -> (widget, "label" or "unit"): choices exposed as values
         self._choices: Dict[str, Tuple[ParameterWidgetBase, str]] = {}
@@ -105,6 +117,8 @@ class ParameterPage(QWidget):
         self._add_item(outer, expand_layout(layout, templates, defaults), where="layout")
         outer.addStretch(1)
 
+        if align == "page" and self._columns:
+            self._columns = [[w for column in self._columns for w in column]]
         for column in self._columns:
             self._connect_alignment(column)
 

@@ -126,6 +126,7 @@ class PulseProfileWidget(_ProfileWidgetBase):
         for widget in (self._f_width, self._empty, self._same_wl_cb, self._same_wr_cb,
                        self._wl_slider, self._wr_slider):
             widget.setVisible(not symmetric)
+        self._refresh_layouts()
 
     def _update_slider_states(self) -> None:
         """Enable the x0 slider, except for i > 0 while the centres are spaced by xp."""

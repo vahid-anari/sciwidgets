@@ -260,3 +260,69 @@ def test_rows_with_choices_line_up(qapp):
     page.set_widget_enabled("line", False)
     assert not line._name_combo.isEnabled() and not line._unit_combo.isEnabled()
     page.close()
+
+
+# ----- alignment over a whole page -----
+def _sl(path, label, max_val=1.0, kind="float-slider"):
+    return {"type": kind, "path": path, "label": label, "min_val": 0, "max_val": max_val}
+
+
+GROUPS = {"column": [
+    {"group": "Time Grid", "column": [_sl("tmax", "T_\\mathrm{maximum}", 1000.0),
+                                      _sl("nt", "N_t", 100000, "int-slider")]},
+    {"group": "Spatial Grid", "column": [_sl("nz", "N_z", 500, "int-slider")]},
+]}
+
+
+def _widths(page, paths):
+    return {(page.get_widget(p)._effective_name_width(), page.get_widget(p)._effective_value_width())
+            for p in paths}
+
+
+def test_align_column_is_per_group():
+    page = ParameterPage(GROUPS)
+    assert len(_widths(page, ["tmax", "nt"])) == 1
+    assert _widths(page, ["tmax"]) != _widths(page, ["nz"])
+
+
+def test_align_page_lines_up_all_groups():
+    page = ParameterPage(GROUPS, align="page")
+    assert len(_widths(page, ["tmax", "nt", "nz"])) == 1
+    page.set_widget_label("nz", "N_z\\ \\mathrm{(spatial\\ planes)}")   # the widest name now
+    assert len(_widths(page, ["tmax", "nt", "nz"])) == 1
+    assert page.get_widget("tmax")._effective_name_width() == page.get_widget("nz").get_name_width()
+
+
+def test_align_in_tabs_default_and_per_tab():
+    tabs = ParameterTabs({"align": "page", "tabs": [
+        {"id": "a", "layout": GROUPS},
+        {"id": "b", "align": "column", "layout": {"column": [
+            {"group": "One", "column": [_sl("b1", "x_\\mathrm{long\\ name}")]},
+            {"group": "Two", "column": [_sl("b2", "y")]}]}},
+    ]})
+    a, b = tabs.page("a"), tabs.page("b")
+    assert len(_widths(a, ["tmax", "nt", "nz"])) == 1
+    assert _widths(b, ["b1"]) != _widths(b, ["b2"])
+
+
+def test_align_errors():
+    with pytest.raises(ValueError, match="align"):
+        ParameterPage(GROUPS, align="tab")
+    with pytest.raises(ValueError, match="align"):
+        ParameterTabs({"tabs": [{"id": "a", "align": "everything", "layout": GROUPS}]})
+
+
+# ----- panel size -----
+def test_hidden_tab_does_not_set_the_height():
+    short = {"column": [_sl("a", "a")]}
+    tall = {"column": [_sl(f"b{i}", f"b_{i}") for i in range(8)]}
+    alone = ParameterTabs({"tabs": [{"id": "a", "layout": short}]}).minimumSizeHint().height()
+    tabs = ParameterTabs({"tabs": [{"id": "a", "layout": short}, {"id": "b", "layout": tall}]})
+    both = tabs.minimumSizeHint().height()
+    assert both > alone
+    tabs.set_tab_visible("b", False)
+    assert tabs.minimumSizeHint().height() == alone
+    tabs.set_tab_visible("b", False)                # hiding twice keeps the tab's own policy
+    tabs.set_tab_visible("b", True)
+    assert tabs.minimumSizeHint().height() == both
+    assert tabs.page("b").sizePolicy() == tabs.page("a").sizePolicy()

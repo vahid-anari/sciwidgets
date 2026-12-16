@@ -158,6 +158,7 @@ class StepProfileWidget(_ProfileWidgetBase):
         for widget in (self._wl_slider, self._wr_slider, self._f_width, self._empty,
                        self._same_wl_cb, self._same_wr_cb):
             widget.setVisible(not const and not sym)
+        self._refresh_layouts()
 
     def _update_periodic_x0(self) -> None:
         """Recompute x0^i = x0^1 + (i - 1) * xp for i >= 1 without emitting."""

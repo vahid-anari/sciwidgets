@@ -12,6 +12,9 @@ Widget paths are unique across all tabs, so values and configurations of
 the whole panel are one flat dict. Next to ``"tabs"``, the description may
 have ``"templates"`` and panel-wide ``"defaults"``; see
 :mod:`sciwidgets.panel.expand`.
+
+``"align"`` (``"column"`` or ``"page"``, see :class:`ParameterPage`) may be
+given on a tab, or next to ``"tabs"`` as the default of every tab.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from __future__ import annotations
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QTabWidget, QWidget
+from PySide6.QtWidgets import QSizePolicy, QTabWidget, QWidget
 
 from sciwidgets.params import ParameterWidgetBase
 
@@ -28,8 +31,8 @@ from .page import ParameterPage
 
 __all__ = ["ParameterTabs"]
 
-_TAB_KEYS = frozenset({"id", "title", "layout"})
-_TOP_KEYS = frozenset({"tabs", "templates", "defaults"})
+_TAB_KEYS = frozenset({"id", "title", "layout", "align"})
+_TOP_KEYS = frozenset({"tabs", "templates", "defaults", "align"})
 
 
 class ParameterTabs(QTabWidget):
@@ -63,6 +66,7 @@ class ParameterTabs(QTabWidget):
         super().__init__(parent)
         self._pages: Dict[str, ParameterPage] = {}
         self._page_of_path: Dict[str, ParameterPage] = {}
+        self._shown_policy: Dict[str, QSizePolicy] = {}  # size policy of hidden tabs before hiding
 
         unknown = set(description) - _TOP_KEYS
         if unknown:
@@ -97,7 +101,7 @@ class ParameterTabs(QTabWidget):
         for tab, layout in zip(checked, layouts):
             tab_id = tab["id"]
             try:
-                page = ParameterPage(layout)
+                page = ParameterPage(layout, align=tab.get("align", description.get("align", "column")))
             except (ValueError, TypeError) as exc:
                 raise type(exc)(f"tab {tab_id!r}: {exc}") from exc
             for path in page.paths():
@@ -131,8 +135,21 @@ class ParameterTabs(QTabWidget):
         self.setTabEnabled(self.indexOf(self.page(tab_id)), enabled)
 
     def set_tab_visible(self, tab_id: str, visible: bool) -> None:
-        """Show or hide a tab."""
-        self.setTabVisible(self.indexOf(self.page(tab_id)), visible)
+        """Show or hide a tab.
+
+        A hidden tab no longer counts in the panel's size: its page gets the
+        ``Ignored`` size policy while hidden, and its own one back when shown.
+        """
+        page = self.page(tab_id)
+        if visible:
+            policy = self._shown_policy.pop(tab_id, None)
+            if policy is not None:
+                page.setSizePolicy(policy)
+        elif tab_id not in self._shown_policy:
+            self._shown_policy[tab_id] = page.sizePolicy()
+            page.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setTabVisible(self.indexOf(page), visible)
+        self.updateGeometry()
 
     def set_current_tab(self, tab_id: str) -> None:
         """Bring a tab to the front."""

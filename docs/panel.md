@@ -72,6 +72,21 @@ page = ParameterPage({"column": [
 Content starts at the top. A page does not scroll: its minimum size is what
 its widgets need, so all parameters are always visible.
 
+### Lining up several groups
+
+By default each column (each group) lines up on its own, so sliders in two
+groups of one page may start at different places. `align="page"` gives all
+widgets of the page's columns one name width and one value width instead:
+
+```python
+page = ParameterPage(layout, align="page")
+```
+
+Widgets line up when they sit at the same depth, e.g. each in a group. A
+widget outside any group starts a group margin further left; put it in a
+group too if it should line up with the others. A pulse or step editor
+aligns its own sliders and is not part of the page alignment.
+
 ## Tabs
 
 `ParameterTabs` puts several pages in tabs. Paths are unique across all tabs:
@@ -87,7 +102,16 @@ tabs.set_tab_enabled("sample", False)
 ```
 
 Other tab methods: `tab_ids()`, `page(id)`, `set_tab_visible`,
-`set_current_tab`, `current_tab()`.
+`set_current_tab`, `current_tab()`. A tab hidden with
+`set_tab_visible(id, False)` no longer counts in the panel's size, so a tall
+hidden tab leaves no empty space under the others.
+
+`"align"` (see above) can be set on a tab, `{"id": "grid", "align": "page",
+...}`, or next to `"tabs"` as the default of every tab:
+
+```python
+tabs = ParameterTabs({"align": "page", "tabs": [...]})
+```
 
 ## Values, configuration and signals
 

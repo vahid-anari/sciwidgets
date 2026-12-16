@@ -154,6 +154,20 @@ class _ProfileWidgetBase(ParameterWidgetBase):
             )
         return MathLabel(fr"w^i = w_l^i \;\; ({x} < {x0}^i), \quad w_r^i \;\; ({x} > {x0}^i)")
 
+    def _refresh_layouts(self) -> None:
+        """Lay out again after parts were shown or hidden.
+
+        An editor that has never been on screen keeps the minimum size its
+        layouts worked out before parts were hidden (e.g. the step formulas
+        of N > 1 in constant mode), so a page or tab sized for it was much too
+        tall. Activating every layout makes its size hint follow what is shown.
+        """
+        for widget in [self, *self.findChildren(QWidget)]:
+            layout = widget.layout()
+            if layout is not None:
+                layout.activate()
+        self.updateGeometry()
+
     def _make_layout(
             self,
             func_items: Iterable[Tuple[QWidget, int]],
@@ -227,6 +241,7 @@ class _ProfileWidgetBase(ParameterWidgetBase):
         self.setLayout(h_layout)
         self._update_sliders_name_width()
         self._update_sliders_value_width()
+        self._refresh_layouts()
 
     def _make_common_connections(self) -> None:
         """Connect the signals shared by both editors."""
