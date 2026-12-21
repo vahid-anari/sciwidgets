@@ -140,12 +140,17 @@ is the number of significant digits:
 Values between 1 and 10ⁿ (n = number of digits) are shown as plain numbers,
 with thousands separators; everything else uses the ×10ⁿ form.
 
+`plain_from` moves the lower end of the plain range and keeps exactly n
+significant digits there, trailing zeros included (`pretty_sci_text(0.25, 3,
+plain_from=0.001)` → `0.250`, `3` → `3.00`); sliders take it as an argument,
+see `docs/sliders.md`.
+
 The functions are available directly from `sciwidgets.formatting`:
 
 | Function | Purpose |
 |----------|---------|
-| `value_to_text(value, fmt)` | format a value with any format, including `S`; returns HTML for `S` |
-| `pretty_sci_text(value, sig_digits=3, notation="html")` | the ×10ⁿ form; `notation` is `"html"`, `"plain"` (`1.23×10^4`) or `"latex"` |
+| `value_to_text(value, fmt, plain_from=None)` | format a value with any format, including `S`; returns HTML for `S` |
+| `pretty_sci_text(value, sig_digits=3, notation="html", plain_from=None)` | the ×10ⁿ form; `notation` is `"html"`, `"plain"` (`1.23×10^4`) or `"latex"` |
 | `format_is_valid(fmt, sample)` | check a user-entered format before using it |
 | `is_sci_format(fmt)` | whether a format uses `S` |
 | `get_numeric_format_field(fmt)` | the plain Python format used to round values (`S` → `g`) |

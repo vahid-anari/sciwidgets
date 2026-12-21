@@ -279,7 +279,7 @@ The description can also be given as keyword arguments, which is how a
 |-----|---------|
 | `f`, `x` | names of the function and its variable in the formula (LaTeX; default `f`, `x`) |
 | `show_formula` | `False` leaves out the formula box, for an app that shows the formula itself (default `True`); the Symmetric box's tooltip then explains the left and right widths |
-| `a` (pulse) / `y` (step), `x0`, `w`, `wl`, `wr` | `MultiVariableSlider` properties: `label`, `html_label` (Show values table), `unit`, `min_val`, `max_val`, `init_vals`, `val_fmt` (default `"{:.3S}"`), `min_limit`, `max_limit`, `min_limit_inclusive`, `max_limit_inclusive`, `show_range` |
+| `a` (pulse) / `y` (step), `x0`, `w`, `wl`, `wr` | `MultiVariableSlider` properties: `label`, `html_label` (Show values table), `unit`, `min_val`, `max_val`, `init_vals`, `val_fmt` (default `"{:.3S}"`), `min_limit`, `max_limit`, `min_limit_inclusive`, `max_limit_inclusive`, `show_range`, `plain_from` |
 | `xp` | `FloatSlider` properties of the spacing (`init_val`) |
 | `symmetric`, `arr_length`, `current_idx` | start in symmetric mode (default true), N (default 1), selected index |
 | `same_a` (pulse only), `same_w`, `same_wl`, `same_wr`, `use_xp` | check boxes: `{"label": ..., "checked": ...}` |

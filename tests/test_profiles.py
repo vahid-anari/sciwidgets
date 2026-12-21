@@ -376,3 +376,11 @@ def test_size_hint_before_the_first_show(cls, spec, actions):
     shown.close()
     shown.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_profile_slider_plain_from():
+    spec = dict(PULSE, x0=dict(PULSE["x0"], plain_from=0.001, init_vals=[0.25]))
+    w = PulseProfileWidget(spec)
+    assert w._x0_slider.get_plain_from() == 0.001
+    assert w._x0_slider._value_label.text() == "0.250"
+    assert w._w_slider.get_plain_from() is None

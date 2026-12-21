@@ -19,6 +19,16 @@ T = TypeVar("T")
 
 
 
+def check_plain_from(plain_from: Optional[float]) -> Optional[float]:
+    """Return ``plain_from`` as a float (or ``None``) after checking it is positive."""
+    if plain_from is None:
+        return None
+    plain_from = float(plain_from)
+    if not plain_from > 0:
+        raise ValueError(f"plain_from must be positive, not {plain_from!r}")
+    return plain_from
+
+
 class SliderFeature(Flag):
     """Optional context-menu features of a slider.
 
@@ -133,6 +143,8 @@ class SliderWidgetBase(ParameterWidgetBase[T], Generic[T]):
         self._show_range = show_range
         self._val_fmt = val_fmt
         self._eval_fmt = get_numeric_format_field(val_fmt)
+        # set before this call by the sliders that take plain_from, so the first labels use it
+        self._plain_from: Optional[float] = getattr(self, "_plain_from", None)
         self._use_sci_html = False
         self._right_click_enable = True
         self._quiet = 0
@@ -313,7 +325,10 @@ class SliderWidgetBase(ParameterWidgetBase[T], Generic[T]):
         Returns:
             Formatted display string.
         """
-        return value_to_text(value=value, fmt=self._val_fmt)
+        return value_to_text(value=value, fmt=self._val_fmt, plain_from=self._plain_from)
+
+    def _update_all_labels(self) -> None:
+        """Refresh every text that shows a value (subclasses)."""
 
     def _update_layout(self) -> None:
         """Apply range visibility and width constraints to the layout."""
@@ -455,6 +470,31 @@ class SliderWidgetBase(ParameterWidgetBase[T], Generic[T]):
             self.set_border(SliderBorderState.OFF)
 
     # ----- public API -----
+    def get_plain_from(self) -> Optional[float]:
+        """Return the lower end of the plain-number range of an ``S`` format (``None``: default)."""
+        return self._plain_from
+
+    def set_plain_from(self, plain_from: Optional[float]) -> None:
+        """Set where an ``S`` format (e.g. ``"{:.3S}"``) starts writing ordinary numbers.
+
+        With a value, numbers with ``plain_from <= |x| < 10**digits`` are
+        written as ordinary numbers with exactly ``digits`` significant digits,
+        trailing zeros included (0.250, 3.00, 530), so the text keeps its
+        length while the slider moves; other numbers as mantissa×10ⁿ. ``None``
+        is the default rule: ordinary numbers only from 1, trailing zeros
+        dropped. Other formats are not affected. No signals.
+
+        Args:
+            plain_from: Positive lower end, or ``None``.
+
+        Raises:
+            ValueError: If ``plain_from`` is not positive.
+        """
+        self._plain_from = check_plain_from(plain_from)
+        self._update_all_labels()
+        self._update_value_width()
+        self._update_layout()
+
     def set_format(self, val_fmt: str) -> None:
         """Set the display format and round stored values to it (no signals).
 

@@ -27,7 +27,7 @@ from ...labels import MathLabel
 from ...style import sci_color
 from ._defaults import UNIT_LABEL_SIZE, SliderBorderState
 from ._dialogs import range_slider_ask_clamp_value, range_slider_ask_extend_range
-from .base import SliderFeature, SliderWidgetBase
+from .base import SliderFeature, SliderWidgetBase, check_plain_from
 from .single import EditConfigDialog, make_line_edit
 
 TNum = TypeVar("TNum", int, float)
@@ -1777,6 +1777,7 @@ class FloatRangeSlider(NumericRangeSliderBase[float]):
             show_range: bool = True,
             orientation: Qt.Orientation = Qt.Horizontal,
             features: SliderFeature = SliderFeature.ALL,
+            plain_from: Optional[float] = None,
             parent: Optional[QWidget] = None,
     ):
         """Initialize the floating-point range slider.
@@ -1799,8 +1800,12 @@ class FloatRangeSlider(NumericRangeSliderBase[float]):
             orientation: Slider orientation.
             features: Context-menu features offered by the slider. Defaults
                 to ``SliderFeature.ALL``; ``SPECIAL`` and ``VALUES`` are ignored.
+            plain_from: For an ``S`` format: lower end of the range written as
+                ordinary numbers, with trailing zeros kept (see ``set_plain_from``);
+                ``None`` keeps the default rule.
             parent: Optional parent widget.
         """
+        self._plain_from = check_plain_from(plain_from)
         super().__init__(
             label=label,
             unit=unit,

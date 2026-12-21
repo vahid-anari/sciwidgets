@@ -30,7 +30,7 @@ from ...style import sci_color
 from ..numeric_line_edit import NumericLineEdit
 from ._defaults import UNIT_LABEL_SIZE, SliderBorderState
 from ._dialogs import slider_ask_clamp_value, slider_ask_extend_range
-from .base import SliderFeature, SliderWidgetBase
+from .base import SliderFeature, SliderWidgetBase, check_plain_from
 
 SpecialValue = Literal["+inf", "-inf"]
 TNum = TypeVar("TNum", int, float)
@@ -1550,6 +1550,7 @@ class FloatSlider(NumericSliderBase[float]):
             show_range: bool = True,
             orientation: Qt.Orientation = Qt.Horizontal,
             features: SliderFeature = SliderFeature.ALL,
+            plain_from: Optional[float] = None,
             parent: Optional[QWidget] = None,
     ):
         """Initialize the float slider.
@@ -1571,8 +1572,12 @@ class FloatSlider(NumericSliderBase[float]):
             orientation: Slider orientation.
             features: Context-menu features offered by the slider.
                 Defaults to ``SliderFeature.ALL``.
+            plain_from: For an ``S`` format: lower end of the range written as
+                ordinary numbers, with trailing zeros kept (see ``set_plain_from``);
+                ``None`` keeps the default rule.
             parent: Optional parent widget.
         """
+        self._plain_from = check_plain_from(plain_from)
         if steps <= 0:
             raise ValueError("steps must be a positive integer")
         self._steps = steps
@@ -1815,6 +1820,7 @@ class ArraySlider(LabeledSliderBase[float]):
             val_fmt: str = "{:.2f}",
             show_range: bool = True,
             features: SliderFeature = SliderFeature.ALL,
+            plain_from: Optional[float] = None,
             parent: Optional[QWidget] = None,
     ) -> None:
         """Initialize the array slider.
@@ -1833,8 +1839,12 @@ class ArraySlider(LabeledSliderBase[float]):
             features: Context-menu features offered by the slider. Only
                 ``DEFAULTS`` and ``CONFIG`` apply; ``SET_VALUE`` and
                 ``SPECIAL`` are ignored.
+            plain_from: For an ``S`` format: lower end of the range written as
+                ordinary numbers, with trailing zeros kept (see ``set_plain_from``);
+                ``None`` keeps the default rule.
             parent: Optional parent widget.
         """
+        self._plain_from = check_plain_from(plain_from)
         if arr_length < 2:
             raise ValueError("ArraySlider: array_length must be greater than 1.")
         if max_val < min_val:

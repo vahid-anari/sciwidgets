@@ -68,6 +68,23 @@ FloatSlider(label=r"\gamma", min_val=1e-3, max_val=1e-1, init_val=1e-2, val_fmt=
 
 The number after the dot is the number of significant digits.
 
+By default only values from 1 up to 10ⁿ (n = digits) are written as plain
+numbers, so a slider over 0.1–10 switches to ×10⁻¹ below 1. `plain_from` moves
+the lower end of the plain range; values then always show exactly n
+significant digits, trailing zeros included, so the text keeps its length
+while the slider moves:
+
+```python
+FloatSlider(label="r", min_val=1e-4, max_val=1e4, init_val=0.25, val_fmt="{:.3S}", plain_from=0.001)
+# 0.0005 → 5.00×10⁻⁴, 0.087 → 0.0870, 0.25 → 0.250, 3 → 3.00, 530 → 530, 1234.5 → 1.23×10³
+```
+
+The upper end stays 10ⁿ, so no zeros are made up (1234.5 is never "1230").
+`FloatSlider`, `FloatRangeSlider`, `ArraySlider` and `MultiVariableSlider`
+take `plain_from` (also as a description key in a panel, and per slider in a
+pulse or step editor); `set_plain_from(x)` changes it later, `None` restores
+the default rule. Other formats ignore it.
+
 ## FloatSlider and IntSlider
 
 ```python

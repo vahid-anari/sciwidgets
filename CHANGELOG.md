@@ -3,6 +3,16 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
+## Unreleased
+
+- The `S` format can write small numbers as ordinary numbers: `plain_from` (on `FloatSlider`,
+  `FloatRangeSlider`, `ArraySlider`, `MultiVariableSlider`, in panel descriptions and per slider in
+  pulse/step editors; `set_plain_from`; `pretty_sci_text` / `value_to_text(..., plain_from=)`) is the
+  lower end of the plain range, whose upper end stays 10^digits. With it the text always has exactly
+  the set number of significant digits, trailing zeros included, so it keeps its length while a slider
+  moves: with `"{:.3S}"` and `plain_from=0.001`, 0.0005 → 5.00×10⁻⁴, 0.087 → 0.0870, 0.25 → 0.250,
+  3 → 3.00, 530 → 530, 1234.5 → 1.23×10³. Without it nothing changes.
+
 ## 0.19.0 — 2026-12-16
 
 - Panels: `align="page"` (`ParameterPage`), or `"align": "page"` on a tab or for all tabs in a

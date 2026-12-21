@@ -122,6 +122,7 @@ class _ProfileWidgetBase(ParameterWidgetBase):
             max_limit=props.get("max_limit", None),
             max_limit_inclusive=props.get("max_limit_inclusive", True),
             show_range=props.get("show_range", False),
+            plain_from=props.get("plain_from", None),
         )
         if slider_type == "MultiVariableSlider":
             slider = MultiVariableSlider(

@@ -58,6 +58,7 @@ class MultiVariableSlider(FloatSlider):
             show_range: bool = True,
             orientation: Qt.Orientation = Qt.Horizontal,
             features: SliderFeature = SliderFeature.ALL,
+            plain_from: Optional[float] = None,
             parent: Optional[QWidget] = None,
     ):
         """Initialize the multi-variable slider.
@@ -84,6 +85,9 @@ class MultiVariableSlider(FloatSlider):
             orientation: Slider orientation.
             features: Context-menu features offered by the slider.
                 Defaults to ``SliderFeature.ALL``.
+            plain_from: For an ``S`` format: lower end of the range written as
+                ordinary numbers, with trailing zeros kept (see ``set_plain_from``);
+                ``None`` keeps the default rule.
             parent: Optional parent widget.
 
         Raises:
@@ -145,6 +149,7 @@ class MultiVariableSlider(FloatSlider):
             show_range=show_range,
             orientation=orientation,
             features=features,
+            plain_from=plain_from,
             parent=parent,
         )
 

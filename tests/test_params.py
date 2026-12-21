@@ -792,3 +792,27 @@ def test_line_edit_choices_layout_focus_and_disabled(qapp):
     assert eq._rendered_color == eq.palette().color(QPalette.Disabled, QPalette.WindowText).getRgbF()
     w.close()
     plain.close()
+
+
+# ----- plain range for S formats on sliders -----
+def test_slider_plain_from(spy):
+    from sciwidgets.panel import widget_from_spec
+    from sciwidgets.params import FloatRangeSlider, FloatSlider
+    s = FloatSlider("r", 0.0001, 100.0, init_val=0.25, val_fmt="{:.3S}", plain_from=0.001)
+    assert s.get_plain_from() == 0.001
+    assert s._value_label.text() == "0.250"
+    calls = spy(s.valueChanged)
+    s.set_value(3.0)
+    assert s._value_label.text() == "3.00" and len(calls) == 0
+    s.set_plain_from(None)                      # back to the default rule, labels redrawn
+    assert s._value_label.text() == "3"
+    assert s._min_label.text() == "1.00×10<sup>-4</sup>"
+    with pytest.raises(ValueError, match="plain_from"):
+        s.set_plain_from(-1)
+    r = FloatRangeSlider("r", 0.0001, 100.0, init_vals=(0.087, 3.0), val_fmt="{:.3S}", plain_from=0.001)
+    assert (r._value_lo_label.text(), r._value_hi_label.text()) == ("0.0870", "3.00")
+    w = widget_from_spec({"type": "float-slider", "label": "r", "min_val": 0.0001, "max_val": 100.0,
+                          "init_val": 0.25, "val_fmt": "{:.3S}", "plain_from": 0.001})
+    assert w._value_label.text() == "0.250"
+    for widget in (s, r, w):
+        widget.deleteLater()
