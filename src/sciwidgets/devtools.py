@@ -21,7 +21,10 @@ An app lists what it wants in a small tool file and hands it to :func:`main`::
 
 Each item runs in a fresh Python process with empty settings (so your own
 saved settings never show in the pictures) and without the start-up What's New
-notice of :mod:`sciwidgets.app.whats_new`. The app is started (``start`` is
+notice of :mod:`sciwidgets.app.whats_new`. With ``main(..., reset=...)`` the
+pictures of one app share a process instead: the app starts once, and the
+app's own ``reset`` function brings it back to its opening state between
+pictures (``--fresh`` starts it anew for each). The app is started (``start`` is
 a module run like ``python -m``, or a function), its largest window is found,
 the script is played on it, and then:
 
@@ -45,12 +48,15 @@ This module needs Pillow (installed with Matplotlib).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Union
@@ -65,6 +71,8 @@ SETTLE_MS = 900
 """Time for an app to build and draw before its script starts."""
 CHILD_TIMEOUT = 180
 """Seconds one picture or animation may take before it is given up."""
+CLOSE_TRIES = 40
+"""How often the menus and dialogs a picture left open are asked to close (every 50 ms)."""
 
 Start = Union[str, Callable[[], Any]]
 Script = Callable[["Player"], Any]
@@ -89,6 +97,9 @@ class Shot:
         size: Resize the main window to ``(width, height)`` first.
         capture: Takes the picture instead: called with the player and the
             output path (e.g. to arrange several windows in one picture).
+        fresh: Always take it in a process of its own, also when
+            ``main(..., reset=...)`` keeps the app open (for a script that
+            changes something ``reset`` cannot undo).
     """
 
     start: Start
@@ -100,6 +111,7 @@ class Shot:
     both: bool = False
     size: Optional[tuple] = None
     capture: Optional[Callable[["Player", Path], None]] = None
+    fresh: bool = False
 
 
 @dataclass
@@ -269,18 +281,30 @@ class Player:
         self._record = record
         self._script: Optional[Iterator[float]] = None
         self._done: Optional[Callable[[], None]] = None
+        self._failed: Optional[Callable[[], None]] = None
         # Code that asks where the mouse is (QCursor.pos(), e.g. to open a menu there) gets the
         # script's mouse instead of the real one, which the script never moves.
         from PySide6.QtGui import QCursor
         QCursor.pos = staticmethod(lambda *args: self.win.mapToGlobal(self.cursor.toPoint()))
 
     # ----- running -----
-    def run(self, script: Optional[Script], done: Callable[[], None]) -> None:
-        """Play ``script`` and call ``done`` afterwards (from the event loop)."""
+    def run(self, script: Optional[Script], done: Callable[[], None],
+            failed: Optional[Callable[[], None]] = None) -> None:
+        """Play ``script`` and call ``done`` afterwards (from the event loop).
+
+        If the script raises, ``failed`` is called while the exception is being
+        handled; without it the exception goes on to Qt, which prints it.
+        """
         from PySide6.QtCore import QTimer
-        result = script(self) if script is not None else None
+        self._done, self._failed = done, failed
+        try:
+            result = script(self) if script is not None else None
+        except Exception:
+            if failed is None:
+                raise
+            failed()
+            return
         self._script = result if hasattr(result, "__next__") else iter(())
-        self._done = done
         if self._record:
             self._timer.start(FRAME_MS)
         QTimer.singleShot(0, self._step)
@@ -291,6 +315,12 @@ class Player:
             wait = next(self._script)
         except StopIteration:
             QTimer.singleShot(HOLD_END_MS if self._record else 400, self._finish)
+            return
+        except Exception:
+            self._timer.stop()
+            if self._failed is None:
+                raise
+            self._failed()
             return
         QTimer.singleShot(int(max(wait or 0, 0) * 1000), self._step)
 
@@ -536,82 +566,270 @@ def _isolate_settings() -> None:
         base.setPath(base.IniFormat, scope, str(folder))
 
 
-def _child(item: Union[Shot, Gif], out: Path, scheme: str) -> int:
-    """Start the app, play the script, capture or record (in a process of its own)."""
+def _take(item: Union[Shot, Gif], player: Player, out: Path) -> None:
+    """Capture the picture, or save the recorded animation."""
+    from PySide6.QtWidgets import QApplication, QLabel
+    win = player.win
+    if isinstance(item, Gif):
+        save_gif(player.frames, out, item.width)
+        return
+    if item.capture is not None:
+        item.capture(player, out)
+        return
+    target = win
+    if item.target == "dialog":
+        target = QApplication.activeModalWidget() or win
+    if os.environ.get("FIGURES_DEBUG"):
+        for w in QApplication.topLevelWidgets():
+            if w.isVisible():
+                texts = [lab.text()[:80] for lab in w.findChildren(QLabel) if lab.text()][:4]
+                print("window:", type(w).__name__, w.windowTitle(), texts, flush=True)
+    if item.composite:
+        _composite(win).save(str(out))
+    else:
+        _bring_to_front(target)
+        player.app.processEvents()
+        capture(target, out, shadow=item.shadow)
+
+
+class _Session:
+    """Takes the items of one process, one after the other, in the running app.
+
+    Between two items it closes what the last one left open, gives the window
+    its opening size and place, and plays the app's ``reset``. After each item
+    a line is written to the ``status`` file, which the calling process reads.
+    The first failure ends the process: the app may be in any state then.
+    """
+
+    def __init__(self, app, jobs: List[tuple], scheme: str, reset: Optional[Script], status: Path) -> None:
+        self.app, self.jobs, self.scheme, self.reset, self.status = app, jobs, scheme, reset, status
+        self.index = 0
+        self.player: Optional[Player] = None  # kept alive while its script plays
+
+    def begin(self) -> None:
+        """Look at the app as it opened, and take the first item."""
+        def look() -> None:
+            from sciwidgets.style import set_color_scheme
+            set_color_scheme(self.app, self.scheme)
+            self.win = _main_window(self.app)
+            self.geometry, self.state = self.win.geometry(), self.win.windowState()
+            self.opened = [w for w in self.app.topLevelWidgets() if w.isVisible() and w.isWindow()]
+            self._prepare()
+        self._guard(look)
+
+    def _guard(self, step: Callable[[], None]) -> None:
+        """Do a step; an exception ends the process instead of being lost in the event loop."""
+        try:
+            step()
+        except Exception:
+            self._fail()
+
+    def _fail(self) -> None:
+        print(file=sys.stderr)  # the counter's line is still open
+        traceback.print_exc()
+        self._report("failed")
+        self._leave(1)
+
+    def _report(self, word: str) -> None:
+        with open(self.status, "a", encoding="utf-8") as f:
+            f.write(word + "\n")
+
+    @staticmethod
+    def _leave(code: int) -> None:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)  # an open dialog or menu would keep exec() from returning
+
+    # ----- one item -----
+    def _prepare(self) -> None:
+        from PySide6.QtCore import QTimer
+        item, out = self.jobs[self.index]
+        if item.size:
+            self.win.resize(*item.size)
+        _bring_to_front(self.win)
+        self.player = Player(self.app, self.win, record=isinstance(item, Gif))
+        self.app._figures_player = self.player
+
+        def done() -> None:
+            self._guard(lambda: self._taken(item, out))
+
+        QTimer.singleShot(200, lambda: self.player.run(item.script, done, self._fail))
+
+    def _taken(self, item: Union[Shot, Gif], out: Path) -> None:
+        _take(item, self.player, out)
+        self._report("ok")
+        self.index += 1
+        if self.index == len(self.jobs):
+            self._leave(0)
+        self._clear(CLOSE_TRIES)
+
+    # ----- between items -----
+    def _clear(self, tries: int) -> None:
+        """Close menus and dialogs, innermost first, then go on to the reset.
+
+        A menu or dialog opened with ``exec()`` runs an event loop of its own,
+        and this code runs inside it: each one is closed in a step of its own, so
+        that the loop has ended before the next step.
+        """
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication, QDialog
+        if not self.win.isVisible():
+            self.win.show()  # a script hid it; first, so that the app does not quit without a window
+        extra = QApplication.activePopupWidget() or QApplication.activeModalWidget()
+        if extra is None:
+            extra = next((w for w in self.app.topLevelWidgets()
+                          if w.isVisible() and w.isWindow() and w not in self.opened), None)
+        if extra is None:
+            self._reset()
+            return
+        if tries == 0:
+            raise RuntimeError(f"{type(extra).__name__} {extra.windowTitle()!r} does not close")
+        if not isinstance(extra, QDialog):
+            extra.close()
+        elif tries > CLOSE_TRIES // 2:
+            extra.reject()
+        else:
+            extra.done(QDialog.Rejected)  # it did not accept Cancel
+        QTimer.singleShot(50, lambda: self._guard(lambda: self._clear(tries - 1)))
+
+    def _reset(self) -> None:
+        from sciwidgets.style import color_scheme, set_color_scheme
+        if color_scheme() != self.scheme:
+            set_color_scheme(self.app, self.scheme)
+        if self.win.windowState() != self.state:
+            self.win.setWindowState(self.state)
+        self.win.setGeometry(self.geometry)
+        self.player = Player(self.app, self.win)
+        self.app._figures_player = self.player
+        self.player.run(self.reset, lambda: self._guard(self._prepare), self._fail)
+
+
+def _child(jobs: List[tuple], scheme: str, reset: Optional[Script], status: Path) -> int:
+    """Start the app and take ``jobs`` (pairs of item and output path) in it, in a process of its own."""
     import PySide6.QtWidgets as qtw
     from PySide6.QtCore import QTimer
 
     _isolate_settings()
     os.environ["SCIWIDGETS_NO_WHATS_NEW"] = "1"  # empty settings would open What's New at start-up
     base = qtw.QApplication
-    is_gif = isinstance(item, Gif)
 
     class App(base):
         def exec(self):
             from sciwidgets.style import set_color_scheme
-
-            def start() -> None:
-                set_color_scheme(self, scheme)
-                win = _main_window(self)
-                if item.size:
-                    win.resize(*item.size)
-                _bring_to_front(win)
-                player = Player(self, win, record=is_gif)
-                self._figures_player = player  # keep it alive until the end
-
-                def done() -> None:
-                    if is_gif:
-                        save_gif(player.frames, out, item.width)
-                    elif item.capture is not None:
-                        item.capture(player, out)
-                    else:
-                        target = win
-                        if item.target == "dialog":
-                            target = qtw.QApplication.activeModalWidget() or win
-                        if os.environ.get("FIGURES_DEBUG"):
-                            from PySide6.QtWidgets import QLabel
-                            for w in qtw.QApplication.topLevelWidgets():
-                                if w.isVisible():
-                                    texts = [lab.text()[:80] for lab in w.findChildren(QLabel) if lab.text()][:4]
-                                    print("window:", type(w).__name__, w.windowTitle(), texts, flush=True)
-                        if item.composite:
-                            _composite(win).save(str(out))
-                        else:
-                            _bring_to_front(target)
-                            self.processEvents()
-                            capture(target, out, shadow=item.shadow)
-                    os._exit(0)  # an open dialog or menu would keep exec() from returning
-
-                QTimer.singleShot(200, lambda: player.run(item.script, done))
-
+            self._figures_session = _Session(self, jobs, scheme, reset, status)  # alive until the end
             QTimer.singleShot(0, lambda: set_color_scheme(self, scheme))
-            QTimer.singleShot(SETTLE_MS, start)
+            QTimer.singleShot(SETTLE_MS, self._figures_session.begin)
             return super().exec()
 
     qtw.QApplication = App
-    if isinstance(item.start, str):
-        sys.argv = [item.start]
+    start = jobs[0][0].start
+    if isinstance(start, str):
+        sys.argv = [start]
         try:
-            runpy.run_module(item.start, run_name="__main__")
+            runpy.run_module(start, run_name="__main__")
         except SystemExit as stop:
             return int(stop.code or 0)
         return 0
-    result = item.start()
+    result = start()
     return int(result or 0) if isinstance(result, int) else 0
 
 
-def _run(tool: Path, name: str, out: Path, scheme: str) -> bool:
-    cmd = [sys.executable, str(tool), "--child", name, "--out", str(out), "--scheme", scheme]
-    try:
-        result = subprocess.run(cmd, cwd=tool.parent, timeout=CHILD_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        print(f"{name}: nothing after {CHILD_TIMEOUT} s (a dialog waiting for an answer?)")
-        return False
-    return result.returncode == 0 and out.exists()
+def _run(tool: Path, jobs: List[tuple], scheme: str) -> Iterator[str]:
+    """Take ``jobs`` (pairs of name and output path) in one new process.
+
+    Yields ``""`` for each picture taken, as it is taken. The first that fails
+    ends the process and the iteration; for it the reason is yielded, when the
+    process is gone.
+    """
+    def wait_for(i: int, out: Path) -> str:
+        """Wait for the status line of picture ``i``; returns ``""`` or why there is no picture."""
+        deadline = time.monotonic() + CHILD_TIMEOUT
+        while True:
+            ended = process.poll() is not None  # asked first: what it wrote before ending is read below
+            lines = status.read_text(encoding="utf-8").split("\n")[:-1]
+            if len(lines) > i:
+                return "" if lines[i] == "ok" and out.exists() else "failed"
+            if ended:
+                return "the app ended"
+            if time.monotonic() > deadline:
+                process.kill()
+                return f"nothing after {CHILD_TIMEOUT} s (a dialog waiting for an answer?)"
+            time.sleep(0.05)
+
+    def stop() -> None:
+        try:
+            process.wait(timeout=5)  # it ends by itself after a failure and after its last picture
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    with tempfile.TemporaryDirectory(prefix="figures-") as folder:
+        status = Path(folder) / "status"
+        status.touch()
+        order = Path(folder) / "jobs.json"
+        order.write_text(json.dumps([[name, str(out)] for name, out in jobs]), encoding="utf-8")
+        process = subprocess.Popen([sys.executable, str(tool), "--jobs", str(order), "--status", str(status),
+                                    "--scheme", scheme], cwd=tool.parent)
+        try:
+            for i, (_, out) in enumerate(jobs):
+                reason = wait_for(i, out)
+                if reason:
+                    stop()
+                yield reason
+                if reason:
+                    return
+        except BaseException:  # Ctrl-C: do not leave the app open
+            process.kill()
+            raise
+        finally:
+            stop()
+
+
+def _batches(names: List[str], items: Dict[str, Union[Shot, Gif]], together: bool) -> List[List[str]]:
+    """Which items share a process: with ``together``, the pictures of the same ``start``.
+
+    Animations, light-and-dark pictures and ``Shot(fresh=True)`` stay alone.
+    """
+    batches: List[List[str]] = []
+    shared: List[tuple] = []  # (start, batch)
+    for name in names:
+        item = items[name]
+        if together and isinstance(item, Shot) and not item.both and not item.fresh:
+            batch = next((b for start, b in shared if start == item.start), None)
+            if batch is not None:
+                batch.append(name)
+                continue
+            batches.append([name])
+            shared.append((item.start, batches[-1]))
+        else:
+            batches.append([name])
+    return batches
+
+
+class _Counter:
+    """The progress lines: ``[ 7/24] main_window ... done, 4 s``."""
+
+    def __init__(self, total: int) -> None:
+        self.total, self.number = total, 0
+
+    def start(self, name: str) -> None:
+        self.number += 1
+        self.since = time.monotonic()
+        width = len(str(self.total))
+        print(f"[{self.number:{width}d}/{self.total}] {name} ...", end="", flush=True)
+
+    def again(self, reason: str) -> None:
+        print(f" {reason}; again in a new process ...", end="", flush=True)
+
+    def end(self, text: str) -> None:
+        print(f" {text}", flush=True)
+
+    def seconds(self) -> str:
+        return f"{time.monotonic() - self.since:.0f} s"
 
 
 def main(shots: Dict[str, Shot], gifs: Optional[Dict[str, Gif]] = None, figures: Optional[Path] = None,
-         argv: Optional[List[str]] = None) -> int:
+         argv: Optional[List[str]] = None, *, reset: Optional[Script] = None) -> int:
     """The command line of an app's figures tool (see the module docstring).
 
     Args:
@@ -619,6 +837,14 @@ def main(shots: Dict[str, Shot], gifs: Optional[Dict[str, Gif]] = None, figures:
         gifs: Animations by name.
         figures: Folder to save into (default: ``docs/figures`` next to the tool's folder).
         argv: Command-line arguments (default: ``sys.argv[1:]``).
+        reset: Brings the running app back to the state it opens in; called
+            with the player, like a script (it may yield waits). With it the
+            pictures of the same ``start`` are taken in one process: the app
+            starts once and ``reset`` runs between two pictures, after open
+            menus, dialogs and extra windows were closed and the window got its
+            opening size back. What it forgets shows in the next pictures, so
+            compare them with those of ``--fresh`` before relying on it.
+            ``None``: every item in a process of its own.
 
     Returns:
         0 if every item was made, 1 otherwise.
@@ -633,14 +859,17 @@ def main(shots: Dict[str, Shot], gifs: Optional[Dict[str, Gif]] = None, figures:
     parser.add_argument("--gifs", action="store_true", help="only the animations")
     parser.add_argument("--out-dir", type=Path, default=figures, help=f"folder (default: {figures})")
     parser.add_argument("--list", action="store_true", help="show the names and stop")
-    parser.add_argument("--child", help=argparse.SUPPRESS)
-    parser.add_argument("--out", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--fresh", action="store_true",
+                        help="start the app anew for every picture, also if it could stay open")
+    parser.add_argument("--jobs", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--status", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--scheme", default="light", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     items: Dict[str, Union[Shot, Gif]] = {**shots, **gifs}
-    if args.child:
-        return _child(items[args.child], args.out, args.scheme)
+    if args.jobs:
+        jobs = [(items[name], Path(out)) for name, out in json.loads(args.jobs.read_text(encoding="utf-8"))]
+        return _child(jobs, args.scheme, reset, args.status)
     if args.list:
         for name, item in items.items():
             kind = "gif" if isinstance(item, Gif) else "png"
@@ -658,26 +887,51 @@ def main(shots: Dict[str, Shot], gifs: Optional[Dict[str, Gif]] = None, figures:
         except ImportError:
             print('pyobjc-framework-Quartz is missing: pictures show the window contents only '
                   '(pip install "sciwidgets[dev]").')
+    folder = Path(args.out_dir).resolve()
     failed = []
-    for name in names:
-        item = items[name]
-        out = args.out_dir / _file(name, item, dark=args.dark and isinstance(item, Shot))
-        if isinstance(item, Shot) and item.both:
-            tmp = Path(tempfile.mkdtemp())
-            parts = [tmp / "light.png", tmp / "dark.png"]
-            ok = _run(tool, name, parts[0], "light") and _run(tool, name, parts[1], "dark")
-            if ok:
-                side_by_side(parts, out)
-        else:
-            ok = _run(tool, name, out, "dark" if args.dark else "light")
-        if ok:
-            from PIL import Image
-            with Image.open(out) as im:
-                extra = f"  {im.n_frames} frames  {out.stat().st_size / 1e6:.1f} MB" if isinstance(item, Gif) else ""
-                print(f"{out}  {im.width}×{im.height}{extra}")
-        else:
+    counter = _Counter(len(names))
+    scheme = "dark" if args.dark else "light"
+    outs = {n: folder / _file(n, items[n], dark=args.dark and isinstance(items[n], Shot))
+            for n in names}
+
+    def finish(name: str, reason: str) -> None:
+        if reason:
             failed.append(name)
-            print(f"{name}: failed")
+            counter.end(reason if reason == "failed" else f"failed: {reason}")
+            return
+        took = counter.seconds()
+        from PIL import Image
+        with Image.open(outs[name]) as im:
+            extra = f", {im.n_frames} frames, {outs[name].stat().st_size / 1e6:.1f} MB" \
+                if isinstance(items[name], Gif) else ""
+            counter.end(f"done, {took}  ({outs[name].name}, {im.width}×{im.height}{extra})")
+
+    folder.mkdir(parents=True, exist_ok=True)
+    print(f"Saving to {folder}", flush=True)
+    for batch in _batches(names, items, reset is not None and not args.fresh):
+        if isinstance(items[batch[0]], Shot) and items[batch[0]].both:
+            name = batch[0]
+            counter.start(name)
+            with tempfile.TemporaryDirectory(prefix="figures-") as tmp:
+                parts = [(Path(tmp) / f"{s}.png", s) for s in ("light", "dark")]
+                reason = next((r for part, s in parts for r in _run(tool, [(name, part)], s) if r), "")
+                if not reason:
+                    side_by_side([part for part, _ in parts], outs[name])
+            finish(name, reason)
+            continue
+        together = len(batch) > 1
+        while batch:  # a new process for what is left after a failure
+            counter.start(batch[0])
+            for reason in _run(tool, [(n, outs[n]) for n in batch], scheme):
+                name = batch.pop(0)
+                if reason and together:
+                    counter.again(reason)
+                    reason = list(_run(tool, [(name, outs[name])], scheme))[0]
+                    finish(name, reason)
+                    break
+                finish(name, reason)
+                if batch:
+                    counter.start(batch[0])
     return 1 if failed else 0
 
 

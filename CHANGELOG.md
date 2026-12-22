@@ -3,6 +3,15 @@
 Each version is a Git tag (`vX.Y.Z`) and is on [PyPI](https://pypi.org/project/sciwidgets/).
 From 0.10.4 on, pushing a tag also publishes a GitHub Release with that version's notes.
 
+## Unreleased
+
+- `sciwidgets.devtools`: the figures tool says what it is making, `[ 7/24] tab_ics ... done, 4 s`.
+- `sciwidgets.devtools`: `main(SHOTS, GIFS, reset=...)` takes all pictures of an app in one process
+  instead of starting it for each. Between pictures it closes what was left open, restores the window
+  and calls the app's `reset`; `--fresh` and `Shot(fresh=True)` start the app anew, and a picture that
+  fails is tried once more in a fresh process. Without `reset` every item keeps its own process.
+- `sciwidgets.devtools`: a script that raises fails at once instead of after three minutes.
+
 ## 0.20.0 — 2026-12-21
 
 - The `S` format can write small numbers as ordinary numbers: `plain_from` (on `FloatSlider`,

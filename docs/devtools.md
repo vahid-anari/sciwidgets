@@ -43,11 +43,62 @@ python tools/figures.py                   # everything, into docs/figures
 python tools/figures.py main_window       # one item
 python tools/figures.py main_window --dark   # main_window_dark.png
 python tools/figures.py --pictures        # only the pictures (--gifs: only the animations)
+python tools/figures.py --fresh           # start the app anew for each picture (see below)
 python tools/figures.py --list
 ```
 
 Each item runs in a fresh Python process with empty settings, so your own
 saved settings (recent files, plot styles) never show in the pictures.
+
+A line tells what is being made, and how it went:
+
+```
+[ 6/24] main_window ... done, 7 s  (main_window.png, 2912×1744)
+[ 7/24] tab_ics ...
+```
+
+## One process for all pictures
+
+Starting the app for every picture takes time. Give `main` a `reset` function
+and the pictures of the same `start` share one process: the app starts once
+and stays open.
+
+```python
+def reset(p):
+    """Back to the state the app opens in."""
+    p.win.load_example(0)
+    p.win.tabs.setCurrentIndex(0)
+    yield from p.wait_until(lambda: p.win.results)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(SHOTS, GIFS, reset=reset))
+```
+
+Between two pictures the tool closes open menus, dialogs and extra windows,
+gives the main window its opening size and place, restores the colour scheme,
+and then calls `reset`. It is a script like the others: a function of the
+`Player`, which may yield waits. Everything else is its job: values, tabs,
+views, what the app wrote to `QSettings`, anything a script replaced in a class
+or module.
+
+**What `reset` forgets shows in the next pictures, without any error.** So
+compare the two ways before relying on it, and again after changing the app or
+the list of pictures:
+
+```bash
+python tools/figures.py --pictures --out-dir /tmp/one
+python tools/figures.py --pictures --out-dir /tmp/fresh --fresh
+```
+
+(A blinking text cursor also makes two pictures differ.) A picture whose
+script changes something that cannot be undone gets `Shot(..., fresh=True)`
+and a process of its own.
+
+A picture that raises, ends the app or takes longer than three minutes is tried
+once more in a fresh process; the rest goes on in a new one. Animations and
+`both` pictures always have their own process, `--dark` pictures share one that
+is dark from the start.
 
 ## Shot and Gif
 
@@ -62,6 +113,7 @@ saved settings (recent files, plot styles) never show in the pictures.
 | `both` | light and dark side by side |
 | `size` | resize the main window first, `(width, height)` |
 | `capture` | a function `(player, path)` that takes the picture itself, e.g. arranging several windows |
+| `fresh` | always in a process of its own, also with `reset` |
 
 `Gif(start, script, file=None, width=900, size=None)` records the script
 while it plays: about 20 frames a second, menus and dialogs pasted in at
